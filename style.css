@@ -335,3 +335,5 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:5px;font-size:13px}
   .who-row .w{order:9;flex-basis:100%;padding-left:44px;white-space:normal}
   .mhead .r{width:100%}
 }
+.card.install p{margin:6px 0 0;font-size:14px}
+.card.install.warn{border-color:#F0C27B;background:#FFF8EC}

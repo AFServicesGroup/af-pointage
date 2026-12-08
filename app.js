@@ -204,20 +204,26 @@ const isStandalone=()=>window.matchMedia('(display-mode: standalone)').matches||
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 function installHint(){
  if(isStandalone())return '';
+ const ua=navigator.userAgent;
+ const inApp=/FBAN|FBAV|FB_IAB|Instagram|Messenger|Line\/|Snapchat|; wv\)|WhatsApp/i.test(ua);
+ const iosOther=isIOS()&&/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+ const copyBtn=`<button class="btn ghost mt8" style="width:100%" data-a="copyapp">${ic('copy','sm')} Copier le lien</button>`;
  if(deferredPrompt)return `<button class="btn big dark mt16" data-a="install">${ic('dl')} Installer l'application sur ce téléphone</button>`;
- if(isIOS())return `<div class="card install mt16"><b>${ic('dl','sm')} Installer sur l'iPhone</b><ol><li>Ouvre cette page dans <b>Safari</b></li><li>Touche le bouton <b>Partager</b> <span class="share">⬆︎</span></li><li>Choisis <b>« Sur l'écran d'accueil »</b></li></ol></div>`;
- return `<p class="hint">Sur Android : menu ⋮ de Chrome → « Installer l'application ».</p>`;
+ if(isIOS()&&(inApp||iosOther))return `<div class="card install warn mt16"><b>${ic('alert','sm')} Ouvre ce lien dans Safari</b><p>Sur iPhone, l'application ne s'installe que depuis <b>Safari</b> (l'icône boussole bleue).</p><ol><li>Copie le lien avec le bouton ci-dessous</li><li>Ouvre <b>Safari</b> et colle-le dans la barre d'adresse</li><li>Bouton <b>Partager</b> <span class="share">⬆︎</span> puis <b>« Sur l'écran d'accueil »</b></li></ol>${copyBtn}</div>`;
+ if(isIOS())return `<div class="card install mt16"><b>${ic('dl','sm')} Installer sur l'iPhone</b><ol><li>Touche le bouton <b>Partager</b> <span class="share">⬆︎</span> en bas de Safari</li><li>Descends et choisis <b>« Sur l'écran d'accueil »</b></li><li>Touche <b>Ajouter</b> : l'icône AF apparaît sur ton écran</li></ol></div>`;
+ if(inApp)return `<div class="card install warn mt16"><b>${ic('alert','sm')} Ouvre ce lien dans Chrome</b><p>Ce lien est ouvert dans WhatsApp ou Messenger : l'installation n'y est pas possible.</p><ol><li>Touche les <b>3 points ⋮</b> en haut à droite</li><li>Choisis <b>« Ouvrir dans Chrome »</b> (ou « Ouvrir dans le navigateur »)</li></ol>${copyBtn}</div>`;
+ return `<div class="card install mt16"><b>${ic('dl','sm')} Installer sur Android</b><ol><li>Dans <b>Chrome</b>, touche les <b>3 points ⋮</b> en haut à droite</li><li>Choisis <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b></li><li>Confirme : l'icône AF apparaît sur ton écran</li></ol></div>`;
 }
 
 /* ---------- connexion ---------- */
 function loginScreen(){
  const L=S.loginList||[];
  return `<div class="scroll login"><div class="brand"><img src="${LOGO}" alt="AF"><h1>AF Services Group</h1><p>Naturellement Professionnel</p></div>
- <div class="sect" style="margin-top:0">Qui es-tu ?</div>
+ ${installHint()}
+ <div class="sect">Qui es-tu ?</div>
  ${S.loginErr?`<div class="card" style="color:var(--red)">${esc(S.loginErr)} <button class="lnk" data-a="reloadlist">Réessayer</button></div>`:''}
  <div class="names">${L.map(o=>`<button data-a="pick" data-id="${o.id}"><span class="av">${esc((o.prenom[0]||'')+(o.nom[0]||''))}</span>${esc(o.prenom)} ${esc(o.nom[0]||'')}.</button>`).join('')}</div>
  ${!L.length&&!S.loginErr?'<div class="card empty">Aucun ouvrier pour le moment. Le bureau doit d\'abord créer les fiches.</div>':''}
- ${installHint()}
  <button class="lnk adm" data-a="admlogin">${ic('gear','sm')} Accès bureau (administrateur)</button></div>`;
 }
 function pinScreen(){
@@ -903,6 +909,7 @@ const A={
  exk:d=>exportModal(d.v),
  dlcsv:d=>download('heures-'+weekDays(S.hweek)[0]+(d.v==='det'?'-detail':'')+'.csv',csv(d.v)),
  copycsv:async()=>{try{await navigator.clipboard.writeText(document.getElementById('csvbox').textContent);toast('Copié — collez-le dans Excel')}catch(e){toast('Copie refusée : utilisez « Télécharger »')}},
+ copyapp:async()=>{const u=location.origin+location.pathname;try{await navigator.clipboard.writeText(u);toast('Lien copié : colle-le dans le navigateur')}catch(e){prompt('Copie ce lien :',u)}},
  copylink:async()=>{try{await navigator.clipboard.writeText(document.getElementById('applink').value);toast('Lien copié')}catch(e){document.getElementById('applink').select()}},
  invite:()=>{const e=document.getElementById('inv_mail').value.trim();if(!/^\S+@\S+\.\S+$/.test(e)){toast('Adresse e-mail invalide');return}
   run(async()=>{await API.inviteAdmin(e);S.adm=await API.admins();toast('Invitation enregistrée pour '+e)})},
