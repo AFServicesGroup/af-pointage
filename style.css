@@ -337,3 +337,8 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:5px;font-size:13px}
 }
 .card.install p{margin:6px 0 0;font-size:14px}
 .card.install.warn{border-color:#F0C27B;background:#FFF8EC}
+.bonsday{background:rgba(255,255,255,.08);border-radius:10px;padding:8px 10px;font-size:13px;display:flex;flex-direction:column;gap:4px}
+.bonsday a{color:#fff}.bonsday .muted{color:#B9CDBF}
+.bonok{font-size:12px;color:#B9F0B0;margin-top:6px;display:flex;gap:4px;align-items:center}
+.bonok.none{color:#FFD9A8}
+.in.chq{margin-bottom:10px}

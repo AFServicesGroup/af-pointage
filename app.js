@@ -105,6 +105,9 @@ const label=p=>p.type==='chantier'?(chan(p.chantier)?.nom||'Chantier'):TYPES[p.t
 const flagsOf=p=>({hz:p.ecart!=null&&p.ecart>HORS_ZONE&&p.type==='chantier',auto:p.auto,nf:p.type==='chantier'&&!!p.fin&&!(p.note||'').trim()});
 const fmtEcart=m=>m>=1000?(m/1000).toFixed(1).replace('.',',')+' km':m+' m';
 const canBC=o=>!!(ouv(o)&&ouv(o).camion);
+const noteNeeded=p=>p&&p.type!=='trajet'&&!ABS.includes(p.type);
+const bonsDay=(c,d)=>D.medias.filter(m=>m.type==='bon'&&m.chantier===c&&m.date===d).sort((a,b)=>(a.heure||'').localeCompare(b.heure||''));
+const bonLine=m=>{const o=ouv(m.ouvrier);return `${m.img?`<a href="${m.img}" target="_blank" rel="noopener">`:''}<b>${esc(m.cat)}</b>${m.texte?' · '+esc(m.texte):''}${m.img?'</a>':''} <span class="muted">(${esc(o?o.prenom:'Bureau')}, ${m.heure})</span>`};
 const wAbsent=()=>!!(S.me&&S.me.absent);
 const mapsUrl=q=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);
 const qteTxt=b=>Number(b.qte).toLocaleString('fr-BE')+' kg';
@@ -176,6 +179,10 @@ async function refresh(silent){
 function render(){
  const app=document.getElementById('app');
  const sy=(document.querySelector('.scroll')||{}).scrollTop||0, wy=window.scrollY;
+ /* garde ce qui a été tapé dans une fenêtre ouverte (sinon un nouvel affichage l'effacerait) */
+ const mEls=[...document.querySelectorAll('.modal input,.modal textarea,.modal select')];
+ const mVals=mEls.map(e=>e.type==='checkbox'?e.checked:e.value), mTitle=S.modal&&S.modal.t, mFocus=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.modal')?mEls.indexOf(document.activeElement):-1;
+ const mBox=document.querySelector('.modal'), mScroll=mBox?mBox.scrollTop:0;
  let body;
  switch(S.mode){
   case 'boot':body=bootScreen();break;
@@ -190,6 +197,10 @@ function render(){
  }
  app.innerHTML=(S.offline?`<div class="offbar">${ic('alert','sm')} Pas de connexion internet</div>`:'')+body+modalHTML()+(S.toast?`<div class="toast">${S.toast}</div>`:'')+(S.busy&&S.busy!=='quiet'?`<div class="busy"><span class="spin"></span></div>`:'');
  const sc=document.querySelector('.scroll'); if(sc)sc.scrollTop=sy; window.scrollTo(0,wy);
+ if(S.modal&&S.modal.t===mTitle&&mVals.length){const nEls=[...document.querySelectorAll('.modal input,.modal textarea,.modal select')];
+  if(nEls.length===mVals.length){nEls.forEach((e,i)=>{if(e.type==='checkbox')e.checked=mVals[i];else if(e.type!=='file')e.value=mVals[i]});
+   if(mFocus>=0&&nEls[mFocus])nEls[mFocus].focus();const nb=document.querySelector('.modal');if(nb)nb.scrollTop=mScroll;
+   const bc=document.getElementById('bon_cat');if(bc)document.querySelectorAll('#bon_sw button').forEach(x=>x.classList.toggle('on',x.dataset.v===bc.value))}}
  initSig();
 }
 const wrapPhone=inner=>`<div class="phonewrap"><div class="phone">${inner}</div></div>`;
@@ -265,12 +276,12 @@ function recoveryScreen(){
 
 /* ======== OUVRIER ======== */
 function workerApp(){
- const inner=`<div class="scroll">${S.wch?wChantier():S.wv==='bc'?wBC():S.wv==='today'?wToday():S.wv==='week'?wWeek():wHours()}</div>${tabbar()}`;
+ const inner=`<div class="scroll">${S.wch?wChantier():S.wv==='bc'?wBC():S.wv==='hours'?wHours():wToday()}</div>${tabbar()}`;
  return wrapPhone(inner);
 }
 function tabbar(){
  const t=(v,i,l)=>`<button data-a="wv" data-v="${v}" class="${S.wv===v&&!S.wch?'on':''}">${ic(i)}${l}</button>`;
- return `<nav class="tabbar">${t('today','home',"Aujourd'hui")}${t('week','cal','Ma semaine')}${t('hours','clock','Mes heures')}${canBC(S.user)?t('bc','truck','Bons camions'):''}</nav>`;
+ return `<nav class="tabbar">${t('today','home',"Aujourd'hui")}${t('hours','clock','Mes heures')}${canBC(S.user)?t('bc','truck','Bons camions'):''}</nav>`;
 }
 function whead(sub){
  const o=ouv(S.user);
@@ -279,23 +290,24 @@ function whead(sub){
 }
 function wToday(){
  const o=S.user, me=ouv(o), op=openOf(o), ab=wAbsent(), soc=me&&me.multi?S.soc:'af', ps=psOf(o,TODAY).filter(p=>!ABS.includes(p.type));
- const plan=soc==='fr'?D.chantiers.filter(c=>c.soc==='fr'&&c.statut==='ec'&&c.createur===o):wPlan(o,TODAY).filter(c=>c.soc!=='fr');
+ const curC=op&&op.type==='chantier'?op.chantier:null;
+ const plan=(soc==='fr'?D.chantiers.filter(c=>c.soc==='fr'&&c.statut==='ec'&&c.createur===o):D.chantiers.filter(c=>c.statut==='ec'&&c.soc!=='fr')).sort((a,b)=>(b.id===curC)-(a.id===curC)||a.nom.localeCompare(b.nom));
  const dis=ab||S.busy?'disabled':'';
  let top;
  if(ab){top=`<div class="card idle"><div class="t">Pas de pointage possible aujourd'hui</div><div class="s">Contacte le bureau.</div></div>`;}
  else if(op){
-  const m=dur(op), f=flagsOf(op), isCh=op.type==='chantier', bons=op.bons||[];
+  const m=dur(op), f=flagsOf(op), isCh=op.type==='chantier', nn=noteNeeded(op), bd=isCh?bonsDay(op.chantier,TODAY):[];
   top=`<div class="card live"><div class="lbl"><span class="dot"></span>En service · ${TYPES[op.type].l}${op.soc==='fr'?' · Franelst':''}</div>
   <div class="what">${esc(label(op))}</div><div class="since">Depuis ${op.debut}${op.date!==TODAY?' (hier)':''}</div>
   <div class="chrono">${fmtDur(m).replace('h',' h ')}</div>
   <div class="gps">${ic('pin','sm')} ${op.lat!=null?'Position enregistrée à '+op.debut+(isCh&&op.ecart!=null?(f.hz?' · <b style="color:#FFC88A">à '+fmtEcart(op.ecart)+' du chantier</b>':' · sur le chantier'):''):'Position non disponible (GPS refusé ou désactivé)'}</div>
   ${nowMin()>=18*60?`<div class="rappel">${ic('bell','sm')} Il est plus de 18h : pense à terminer ton pointage.</div>`:''}
-  <label class="flbl">${isCh?"Qu'as-tu fait ?<b>obligatoire</b>":'Remarque (facultatif)'}</label>
-  <textarea data-in="pnote" data-id="${op.id}" class="${isCh&&!op.note.trim()?'req':''}" placeholder="${isCh?'ex. pose des bordures côté rue, évacuation des déchets verts':'facultatif'}">${esc(op.note)}</textarea>
+  <label class="flbl">${nn?"Qu'as-tu fait ?<b>obligatoire</b>":'Remarque (facultatif)'}</label>
+  <textarea data-in="pnote" data-id="${op.id}" class="${nn&&!op.note.trim()?'req':''}" placeholder="${isCh?'ex. pose des bordures côté rue, évacuation des déchets verts':nn?'ex. chargement de terre, entretien du matériel':'facultatif'}">${esc(op.note)}</textarea>
   ${op.type==='camion'&&canBC(o)?`<button class="btn big mt12" style="background:var(--clair);color:var(--sapin)" data-a="bcnew">${ic('receipt')} Remplir un bon camion</button>`:''}
-  <label class="flbl">Bons de livraison / fournisseurs</label>
-  <div class="bons">${bons.map(b=>`<span class="bon">${ic('receipt','sm')}${esc(b.nom)}</span>`).join('')}</div>
-  <button class="btn sm ghostw mt8" data-a="bon" data-id="${op.id}">${ic('receipt','sm')} Ajouter un bon (photo ou PDF)</button>
+  ${isCh?`<label class="flbl">Bons de livraison / d'enlèvement du jour</label>
+  ${bd.length?`<div class="bonsday">${bd.map(b=>`<div>${ic('receipt','sm')} ${bonLine(b)}</div>`).join('')}</div><div class="bonok">${ic('check','sm')} Déjà photographié pour ce chantier aujourd'hui</div>`:`<div class="bonok none">Personne n'a encore photographié de bon ici aujourd'hui.</div>`}
+  <button class="btn sm ghostw mt8" data-a="bon" data-c="${op.chantier}">${ic('camera','sm')} Photographier un bon</button>`:''}
   <button class="btn big stop mt12" data-a="stop" ${S.busy?'disabled':''}>${ic('stop')} Terminer le pointage</button></div>`;
  } else top=`<div class="card idle"><div class="t">Tu n'es pas pointé</div><div class="s">Choisis un chantier ci-dessous pour commencer.</div></div>`;
 
@@ -303,25 +315,26 @@ function wToday(){
 
  const chCards=plan.length?plan.map(c=>{
   const cur=op&&op.type==='chantier'&&op.chantier===c.id;
-  const team=soc==='fr'?'':teamOf(c.id,TODAY).filter(x=>x.id!==o).map(x=>x.prenom).join(', ');
-  return `<div class="card ch ${cur?'cur':''}"><div class="top"><div style="flex:1"><div class="nm">${esc(c.nom)}</div><div class="ad">${ic('pin','sm')}${esc([c.adresse,c.ville].filter(Boolean).join(', ')||'Adresse non renseignée')}</div>${team?`<div class="team mt8">Avec ${esc(team)}</div>`:''}</div>${c.soc==='fr'?'<span class="pill p-fr">Franelst</span>':''}</div>
+  const nb=bonsDay(c.id,TODAY).length, team=nb?`${ic('receipt','sm')} ${nb} bon(s) photographié(s) aujourd'hui`:'';
+  return `<div class="card ch ${cur?'cur':''}" data-name="${esc((c.nom+' '+c.client+' '+c.ville).toLowerCase())}"><div class="top"><div style="flex:1"><div class="nm">${esc(c.nom)}</div><div class="ad">${ic('pin','sm')}${esc([c.adresse,c.ville].filter(Boolean).join(', ')||'Adresse non renseignée')}</div>${team?`<div class="team mt8">${team}</div>`:''}</div>${c.soc==='fr'?'<span class="pill p-fr">Franelst</span>':''}</div>
   <div class="acts">${cur?`<button class="btn" disabled>${ic('check','sm')} En cours</button>`:`<button class="btn prim" data-a="start" data-t="chantier" data-c="${c.id}" ${dis}>${ic('play','sm')} Commencer</button>`}
   <button class="btn ghost" data-a="wopen" data-c="${c.id}">Fiche</button>
   <a class="btn ghost" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}" title="Itinéraire">${ic('nav','sm')}</a></div></div>`;
- }).join(''):`<div class="card empty">${soc==='fr'?'Aucun chantier Franelst en cours. Crée-le avant de pointer.':"Aucun chantier prévu aujourd'hui. Utilise « Rejoindre un chantier »."}</div>`;
+ }).join(''):`<div class="card empty">${soc==='fr'?'Aucun chantier Franelst en cours. Crée-le avant de pointer.':"Aucun chantier en cours pour le moment."}</div>`;
+ const search=plan.length>5?`<input class="in chq" data-in="chq" placeholder="🔍 Chercher un chantier (nom, client, commune)">`:'';
 
- const tl=ps.length?`<ul class="tl">${ps.map(p=>`<li><span class="tm">${p.debut+' – '+(p.fin||'…')}</span><span class="tx"><span class="pill ${TYPES[p.type].p}">${TYPES[p.type].l}</span> ${p.type==='chantier'?esc(label(p)):''}${socPill(p)}${p.auto?' <span class="pill p-warn">clôture auto</span>':''}${(p.bons||[]).length?` <span class="pill p-de">${ic('receipt','sm')} ${p.bons.length}</span>`:''}${p.note?`<small>« ${esc(p.note)} »</small>`:''}</span><span class="du">${fmtDur(dur(p))}</span></li>`).join('')}</ul>
+ const tl=ps.length?`<ul class="tl">${ps.map(p=>`<li><span class="tm">${p.debut+' – '+(p.fin||'…')}</span><span class="tx"><span class="pill ${TYPES[p.type].p}">${TYPES[p.type].l}</span> ${p.type==='chantier'?esc(label(p)):''}${socPill(p)}${p.auto?' <span class="pill p-warn">clôture auto</span>':''}${p.note?`<small>« ${esc(p.note)} »</small>`:''}</span><span class="du">${fmtDur(dur(p))}</span></li>`).join('')}</ul>
  <div class="total"><span>Total du jour</span><span>${fmtDur(workTotal(o,TODAY))}</span></div>`:`<div class="empty">Aucun pointage aujourd'hui.</div>`;
 
  const camTile=canBC(o)?`<button class="tile cam" data-a="start" data-t="camion" ${dis}><span class="ib">${ic('tipper')}</span>Transport camion</button>`:`<button class="tile locked" data-a="camlock"><span class="ib">${ic('tipper')}</span>Transport camion<small>Réservé</small></button>`;
  return whead(dayLong(TODAY))+`<div class="wbody">${top}${sw}
- <div class="sect">${soc==='fr'?'Mes chantiers Franelst':"Mes chantiers aujourd'hui"}</div>${chCards}
+ <div class="sect">${soc==='fr'?'Mes chantiers Franelst':'Chantiers en cours'}</div>${search}${chCards}
  <div class="sect">Autre pointage</div>
- <div class="grid3 g2">
+ <div class="grid3 ${soc==='fr'?'g2':''}">
   <button class="tile" data-a="start" data-t="trajet" ${dis}><span class="ib">${ic('truck')}</span>Trajet</button>
   <button class="tile" data-a="start" data-t="depot" ${dis}><span class="ib">${ic('depot')}</span>Dépôt</button>
   ${camTile}
-  ${soc==='fr'?`<button class="tile" data-a="frnew" ${dis}><span class="ib">${ic('plus')}</span>Créer un chantier</button>`:`<button class="tile" data-a="join" ${dis}><span class="ib">${ic('plus')}</span>Rejoindre un chantier</button>`}
+  ${soc==='fr'?`<button class="tile" data-a="frnew" ${dis}><span class="ib">${ic('plus')}</span>Créer un chantier</button>`:''}
  </div>
  <div class="sect">Ma journée</div><div class="card">${tl}</div>
  <div style="height:10px"></div></div>`;
@@ -348,7 +361,7 @@ function wHours(){
 function wChantier(){
  const c=chan(S.wch), o=S.user;
  if(!c){S.wch=null;return wToday()}
- const ms=D.medias.filter(m=>m.chantier===c.id).sort(byDateDesc);
+ const ms=D.medias.filter(m=>m.chantier===c.id&&m.type!=='bon').sort(byDateDesc), bd=bonsDay(c.id,TODAY);
  const op=openOf(o), cur=op&&op.chantier===c.id;
  return `<div class="whead"><button class="back" style="color:#B9CDBF" data-a="wclose">${ic('left','sm')} Retour</button><div class="hi">${esc(c.nom)}</div><div class="sub" style="text-transform:none">${esc(c.client)}</div></div>
  <div class="wbody"><div class="card" style="margin-top:-30px;position:relative">
@@ -357,11 +370,12 @@ function wChantier(){
   <a class="btn ghost mt12" style="width:100%;text-decoration:none" target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}">${ic('nav','sm')} Itinéraire</a>
   ${c.consignes?`<div class="note-info"><b>Consignes :</b> ${esc(c.consignes)}</div>`:''}
  </div>
- ${c.statut!=='te'&&!cur&&!wAbsent()?((c.soc==='fr'||planOf(o,TODAY).some(x=>x.id===c.id))?`<button class="btn big prim mt12" data-a="start" data-t="chantier" data-c="${c.id}" ${S.busy?'disabled':''}>${ic('play')} Commencer sur ce chantier</button>`:`<button class="btn big ghost mt12" data-a="joinok" data-c="${c.id}">${ic('plus')} Rejoindre ce chantier aujourd'hui</button>`):''}
+ ${c.statut!=='te'&&!cur&&!wAbsent()?`<button class="btn big prim mt12" data-a="start" data-t="chantier" data-c="${c.id}" ${S.busy?'disabled':''}>${ic('play')} Commencer sur ce chantier</button>`:''}
  <div class="grid3 mt12" style="grid-template-columns:1fr 1fr">
   <button class="tile" data-a="photo" data-c="${c.id}"><span class="ib">${ic('camera')}</span>Photo</button>
   <button class="tile" data-a="note" data-c="${c.id}"><span class="ib">${ic('note')}</span>Note</button>
  </div>
+ <div class="sect">Bons de livraison / d'enlèvement aujourd'hui</div><div class="card">${bd.length?bd.map(b=>`<div class="jr" style="align-items:center">${ic('receipt')}<div>${bonLine(b)}</div></div>`).join(''):'<div class="empty" style="padding:6px 0">Aucun bon photographié aujourd\'hui.</div>'}<button class="btn sm ghost mt8" data-a="bon" data-c="${c.id}">${ic('camera','sm')} Photographier un bon</button></div>
  <div class="sect">Photos & notes</div><div class="card">${ms.length?ms.map(mediaRow).join(''):'<div class="empty">Rien pour le moment.</div>'}</div>
  ${c.statut!=='te'?`<button class="btn big dark mt16" data-a="finish" data-c="${c.id}">${ic('check')} Chantier terminé</button>`:`<div class="card mt16" style="text-align:center"><b>${ic('check','sm')} Chantier terminé</b></div>`}
  <div style="height:10px"></div></div>`;
@@ -499,7 +513,7 @@ function adminApp(){
  const views={dash:aDash,chantiers:aChantiers,chantier:aChantier,planning:aPlanning,ouvriers:aOuvriers,heures:aHeures,bons:aBons,reglages:aReglages};
  const v=(views[S.av]||aDash)();
  return `<div class="admin"><nav class="side"><div class="logo"><img src="${LOGO}" alt=""><b>AF Services<small>Gestion chantiers</small></b></div>
- ${n('dash','home','Tableau de bord',al)}${n('chantiers','list','Chantiers')}${n('bons','truck','Bons camions',D.bc.filter(b=>!b.facture).length)}${n('planning','cal','Planning')}${n('ouvriers','users','Ouvriers')}${n('heures','clock','Heures & absences')}${n('reglages','gear','Réglages')}
+ ${n('dash','home','Tableau de bord',al)}${n('chantiers','list','Chantiers')}${n('bons','truck','Bons camions',D.bc.filter(b=>!b.facture).length)}${n('ouvriers','users','Ouvriers')}${n('heures','clock','Heures & absences')}${n('reglages','gear','Réglages')}
  <button class="mobonly" data-a="refresh">${ic('refresh')}Actualiser</button><button class="mobonly" data-a="logout">${ic('out')}Quitter</button>
  <div class="who">Connecté : ${esc(S.me&&S.me.email||'')}<div class="whoacts"><button data-a="refresh">${ic('refresh','sm')} Actualiser</button><button data-a="logout">${ic('out','sm')} Se déconnecter</button></div></div></nav><main class="main">${v}</main></div>`;
 }
@@ -524,8 +538,8 @@ function aDash(){
  <button class="kpi ${D.chantiers.some(c=>c.statut==='te'&&!c.facture)?'w':''}" data-a="gotf"><div class="v">${D.chantiers.filter(c=>c.statut==='te'&&!c.facture).length}</div><div class="l">Chantiers terminés à facturer</div></button>
  <div class="kpi ${al.length?'w':''}"><div class="v">${al.length}</div><div class="l">Pointages à vérifier (14 j)</div></div></div>
  <div class="cols"><div class="panel"><h2>Qui est où, maintenant</h2>
- ${act.map(o=>{const op=openOf(o.id);const pl=planOf(o.id,TODAY).map(c=>c.nom).join(' + ');
-  return `<div class="who-row cl" data-a="pdet" data-o="${o.id}" data-d="${TODAY}"><span class="av">${initials(o)}</span><span class="n">${esc(fullName(o))}</span><span>${statusNow(o)}</span><span class="w">${op?esc(label(op))+' · depuis '+op.debut+(flagsOf(op).hz?' · <b style="color:var(--warn)">hors zone</b>':''):('Prévu : '+esc(pl||'—'))}</span><span class="h">${fmtDur(dayTotal(o.id,TODAY))}</span></div>`}).join('')||'<div class="empty">Aucun ouvrier.</div>'}
+ ${act.map(o=>{const op=openOf(o.id);const pl=[...new Set(psOf(o.id,TODAY).filter(p=>p.type==='chantier').map(label))].join(' + ');
+  return `<div class="who-row cl" data-a="pdet" data-o="${o.id}" data-d="${TODAY}"><span class="av">${initials(o)}</span><span class="n">${esc(fullName(o))}</span><span>${statusNow(o)}</span><span class="w">${op?esc(label(op))+' · depuis '+op.debut+(flagsOf(op).hz?' · <b style="color:var(--warn)">hors zone</b>':''):(pl?'Aujourd\'hui : '+esc(pl):'—')}</span><span class="h">${fmtDur(dayTotal(o.id,TODAY))}</span></div>`}).join('')||'<div class="empty">Aucun ouvrier.</div>'}
  </div>
  <div class="panel"><h2>${ic('alert','sm')} À vérifier</h2>${al.length?al.slice(0,8).map(alertRow).join(''):'<div class="empty">Rien à signaler.</div>'}</div></div>
  <h2 class="disp mt16" style="font-size:18px;margin:22px 0 10px">Chantiers en cours</h2>
@@ -540,7 +554,7 @@ function chHours(cid){
 }
 function chBonsN(cid){const r=S.totals&&S.totals.bons.find(x=>x.chantier_id===cid);return r?Number(r.n):0}
 function chCard(c){
- const team=teamOf(c.id,TODAY);const live=D.pointages.filter(p=>p.chantier===c.id&&p.date===TODAY&&!p.fin).length;
+ const team=[...new Set(D.pointages.filter(p=>p.chantier===c.id&&p.date===TODAY).map(p=>ouv(p.ouvrier)).filter(Boolean))];const live=D.pointages.filter(p=>p.chantier===c.id&&p.date===TODAY&&!p.fin).length;
  return `<button class="chcard" data-a="ach" data-c="${c.id}"><div class="flex" style="justify-content:space-between;width:100%"><span class="nm">${esc(c.nom)}</span><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></div>
  <span class="mt">${esc(c.client)}${c.client&&c.ville?' · ':''}${esc(c.ville)}</span>
  <span class="mt">Aujourd'hui : ${team.length?esc(team.map(o=>o.prenom).join(', ')):'personne'}</span>
@@ -564,7 +578,7 @@ function aChantier(){
  const byO={};ps.forEach(p=>byO[p.ouvrier]=(byO[p.ouvrier]||0)+dur(p));
  const notes=ps.filter(p=>p.note).sort((a,b)=>(b.date+b.debut).localeCompare(a.date+a.debut));
  const bons=ps.flatMap(p=>(p.bons||[]).map(b=>({...b,p})));
- const ms=D.medias.filter(m=>m.chantier===c.id).sort(byDateDesc);
+ const ms=D.medias.filter(m=>m.chantier===c.id&&m.type!=='bon').sort(byDateDesc), mb=D.medias.filter(m=>m.chantier===c.id&&m.type==='bon').sort(byDateDesc);
  const week=weekDays(0);
  const ld='<div class="empty">Chargement…</div>';
  return `<button class="back" data-a="av" data-v="chantiers">${ic('left','sm')} Tous les chantiers</button>
@@ -572,13 +586,14 @@ function aChantier(){
  <div class="r">${socPill(c)}<span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span>${c.statut==='te'?(c.facture?`<button class="btn ghost" data-a="fact" data-c="${c.id}" data-v="0">Facturé ✓ (annuler)</button>`:`<button class="btn prim" data-a="fact" data-c="${c.id}" data-v="1">${ic('check','sm')} Marquer comme facturé</button>`):''}<button class="btn ghost" data-a="chform" data-c="${c.id}">${ic('edit','sm')} Modifier</button></div></div>
  <div class="det"><div class="panel"><h2>Informations</h2><dl class="kv">
  <dt>Adresse</dt><dd>${esc([c.adresse,c.ville].filter(Boolean).join(', '))||'—'} ${c.adresse||c.ville?`<a target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}">carte</a>`:''}${c.lat==null&&(c.adresse||c.ville)?'<br><span class="pill p-warn">Adresse non trouvée sur la carte : pas de contrôle de position</span>':''}</dd><dt>Dates prévues</dt><dd>${fmtDate(c.debut)} → ${fmtDate(c.fin)}</dd>
- <dt>Équipe (semaine)</dt><dd>${esc([...new Set(D.aff.filter(a=>a.chantier===c.id&&week.includes(a.date)).map(a=>ouv(a.ouvrier)?.prenom).filter(Boolean))].join(', ')||'—')}</dd>
+ <dt>Ouvriers passés</dt><dd>${!all?'…':esc([...new Set(ps.map(p=>ouv(p.ouvrier)?.prenom).filter(Boolean))].join(', ')||'—')}</dd>
  <dt>Consignes</dt><dd>${esc(c.consignes)||'—'}</dd></dl></div>
  <div class="panel"><h2>Heures passées · ${fmtDur(chHours(c.id))}</h2>
  ${!all?ld:Object.keys(byO).length?Object.entries(byO).sort((a,b)=>b[1]-a[1]).map(([o,m])=>`<div class="who-row"><span class="av">${initials(ouv(+o))}</span><span class="n" style="flex:1">${esc(fullName(ouv(+o)))}</span><span class="h">${fmtDur(m)}</span></div>`).join(''):'<div class="empty">Aucune heure pointée.</div>'}
  </div>
  <div class="panel"><h2>Photos & notes des ouvriers</h2>${ms.length?ms.map(mediaRow).join(''):'<div class="empty">Rien pour le moment.</div>'}</div>
- <div class="panel"><h2>${ic('receipt','sm')} Bons de livraison (pour la facturation)</h2>${!all?ld:bons.length?bons.map(b=>`<div class="bonrow"><span class="bi">${b.img?`<a href="${b.img}" target="_blank" rel="noopener">${/\.pdf/i.test(b.path||'')?ic('receipt'):`<img src="${b.img}" alt="">`}</a>`:ic('receipt')}</span><div style="flex:1"><b>${esc(b.nom||'Bon')}</b><div class="muted" style="font-size:12px">${esc(fullName(ouv(b.p.ouvrier)))} · ${dayShort(b.p.date)} à ${b.heure||b.p.debut}</div></div></div>`).join(''):'<div class="empty">Aucun bon ajouté.</div>'}</div>
+ <div class="panel"><h2>${ic('receipt','sm')} Bons de livraison / d'enlèvement (pour la facturation)</h2>${mb.map(b=>`<div class="bonrow"><span class="bi">${b.img&&!/\.pdf/i.test(b.path||'')?`<a href="${b.img}" target="_blank" rel="noopener"><img src="${b.img}" alt=""></a>`:b.img?`<a href="${b.img}" target="_blank" rel="noopener">${ic('receipt')}</a>`:ic('receipt')}</span><div style="flex:1"><b>${esc(b.cat)}</b>${b.texte?' · '+esc(b.texte):''}<div class="muted" style="font-size:12px">${esc(fullName(ouv(b.ouvrier)))} · ${dayShort(b.date)} à ${b.heure}</div></div></div>`).join('')}${!all?'':bons.map(b=>`<div class="bonrow"><span class="bi">${b.img?`<a href="${b.img}" target="_blank" rel="noopener">${/\.pdf/i.test(b.path||'')?ic('receipt'):`<img src="${b.img}" alt="">`}</a>`:ic('receipt')}</span><div style="flex:1"><b>${esc(b.nom||'Bon')}</b><div class="muted" style="font-size:12px">${esc(fullName(ouv(b.p.ouvrier)))} · ${dayShort(b.p.date)} à ${b.heure||b.p.debut}</div></div></div>`).join('')}${!mb.length&&(!all||!bons.length)?'<div class="empty">Aucun bon ajouté.</div>':''}</div>
+
  <div class="panel"><h2>Travail effectué (pointages)</h2>${!all?ld:notes.length?notes.slice(0,15).map(p=>`<div class="jr"><div class="thumb n" style="width:40px;height:40px">${ic('clock','sm')}</div><div><div style="font-size:14px">« ${esc(p.note)} »</div><div class="m">${esc(fullName(ouv(p.ouvrier)))} · ${dayShort(p.date)} ${p.debut}–${p.fin||'…'}</div></div></div>`).join(''):'<div class="empty">Aucune remarque.</div>'}</div></div>`;
 }
 function aPlanning(){
@@ -674,8 +689,7 @@ function chForm(id){
  <label class="f">Société</label><select class="in" id="f_soc">${Object.entries(SOCS).map(([k,v])=>`<option value="${k}" ${c.soc===k?'selected':''}>${v}</option>`).join('')}</select>
  <label class="f">Statut</label><select class="in" id="f_st">${Object.entries(STATUTS).map(([k,v])=>`<option value="${k}" ${c.statut===k?'selected':''}>${v.l}</option>`).join('')}</select>
  <label class="f">Consignes pour l'équipe</label><textarea class="in" id="f_cons">${esc(c.consignes)}</textarea>
- <label class="f">Équipe</label><div class="chkgrid">${D.ouvriers.filter(o=>o.actif).map(o=>`<label class="chk"><input type="checkbox" class="f_team" value="${o.id}" ${team.includes(o.id)?'checked':''}>${esc(fullName(o))}</label>`).join('')}</div>
- <div class="note-info">L'équipe cochée est ajoutée au planning pour chaque jour ouvrable entre les dates prévues (à partir d'aujourd'hui). Vous pourrez ensuite changer un ouvrier jour par jour dans le Planning. L'adresse sert à vérifier la position des ouvriers au pointage.</div>
+ <div class="note-info">Tous les ouvriers voient tous les chantiers en cours et peuvent y pointer. L'adresse sert à vérifier leur position au pointage.</div>
  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="chsave" data-id="${id||''}">Enregistrer</button></div>`);
 }
 function oForm(id){
@@ -746,11 +760,26 @@ async function startPointage(t,c){
   if(t==='camion'&&canBC(o))A.bcnew();
  });
 }
-function needFait(){const op=openOf(S.user);return op&&op.type==='chantier'&&!(op.note||'').trim()?op:null}
+function needFait(){const op=openOf(S.user);return op&&noteNeeded(op)&&!(op.note||'').trim()?op:null}
+/* Avant de fermer un pointage : note obligatoire, puis bon de livraison/enlèvement (une seule photo par chantier et par jour suffit) */
+const bonKey=op=>'afbon:'+op.chantier+':'+op.date;
+const bonDone=op=>{try{return localStorage.getItem(bonKey(op))==='1'}catch(e){return false}};
+function proceed(next){if(next==='stop')doStop();else if(next&&next.fr)A.frsave(next);else if(next)startPointage(next.t,next.c?+next.c:null)}
+function gate(next){
+ const op=openOf(S.user);
+ if(!op)return proceed(next);
+ if(noteNeeded(op)&&!(op.note||'').trim())return askFait(op,next);
+ if(op.type==='chantier'&&op.date===TODAY&&!bonDone(op)&&!bonsDay(op.chantier,TODAY).length)return askBon(op,next);
+ proceed(next);
+}
+function askBon(op,next){S.pending=next;openModal('📸 Bon de livraison ou d\'enlèvement ?',`<p style="margin-top:-4px">Personne n'a encore photographié de bon aujourd'hui sur <b>${esc(label(op))}</b>.</p>
+ <p class="muted" style="font-size:14px">Y a-t-il eu une <b>livraison d'un fournisseur</b> ou un <b>enlèvement</b> (terre, déchets verts…) ? Si un collègue s'en occupe, il suffit d'une photo par chantier.</p>
+ <div class="foot" style="flex-direction:column;align-items:stretch"><button class="btn big prim" data-a="bon" data-c="${op.chantier}" data-after="1">${ic('camera')} Oui, je photographie le bon</button><button class="btn big ghost" data-a="bonnone" data-id="${op.id}">Non, aucune livraison ni enlèvement</button></div>`)}
 function askFait(op,next){S.pending=next;openModal("Qu'as-tu fait ?",`<p class="muted" style="margin-top:-4px">Obligatoire pour terminer ton pointage sur <b>${esc(label(op))}</b>.</p>
  <textarea class="in" id="fait_txt" placeholder="ex. taille de la haie côté rue, évacuation des déchets verts"></textarea>
  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="faitok" data-id="${op.id}">Valider</button></div>`)}
 
+function doStop(){A._stop()}
 const A={
  /* --- connexion --- */
  reloadlist:()=>route(),
@@ -791,14 +820,16 @@ const A={
  camlock:()=>toast('Transport camion : réservé aux chauffeurs autorisés'),
  start:d=>{if(wAbsent()){S.modal=null;toast("Pas de pointage possible aujourd'hui. Contacte le bureau.");return}
   if(d.t==='camion'&&!canBC(S.user)){A.camlock();return}
-  const op=needFait();if(op){askFait(op,{t:d.t,c:d.c});return}startPointage(d.t,d.c?+d.c:null)},
+  gate({t:d.t,c:d.c})},
  faitok:async d=>{const el=document.getElementById('fait_txt');const v=el.value.trim();if(!v){el.classList.add('err');el.focus();return}
   const p=D.pointages.find(x=>x.id===+d.id);p.note=v;const nx=S.pending;S.pending=null;S.modal=null;
   await run(()=>API.setNote(p.id,v));
-  if(nx==='stop')A.stop();else if(nx&&nx.fr)A.frsave(nx);else if(nx)startPointage(nx.t,nx.c?+nx.c:null);else render()},
+  if(nx)gate(nx);else render()},
+ boncat:d=>{document.getElementById('bon_cat').value=d.v;document.querySelectorAll('#bon_sw button').forEach(b=>b.classList.toggle('on',b.dataset.v===d.v))},
+ bonnone:d=>{const op=D.pointages.find(x=>x.id===+d.id);if(op){try{localStorage.setItem(bonKey(op),'1')}catch(e){}}const nx=S.pending;S.pending=null;S.modal=null;if(nx)gate(nx);else render()},
  soc:d=>{S.soc=d.v;render()},
- stop:()=>{const nf=needFait();if(nf){askFait(nf,'stop');return}
-  run(async()=>{await flushAll();const op=openOf(S.user);if(!op)return;const pos=await getPos();const r=await API.stopPointage(op.id,op.note,pos);upsertById(D.pointages,{...op,...r,bons:op.bons});toast('« '+label(op)+' » terminé à '+r.fin)})},
+ stop:()=>gate('stop'),
+ _stop:()=>run(async()=>{await flushAll();const op=openOf(S.user);if(!op)return;const pos=await getPos();const r=await API.stopPointage(op.id,op.note,pos);upsertById(D.pointages,{...op,...r,bons:op.bons});toast('« '+label(op)+' » terminé à '+r.fin)}),
  join:()=>{const o=S.user,mine=planOf(o,TODAY).map(c=>c.id);const L=D.chantiers.filter(c=>c.statut==='ec'&&c.soc!=='fr'&&!mine.includes(c.id));
   openModal('Rejoindre un chantier',`<p class="muted" style="margin-top:-4px">Chantier ajouté par le bureau, remplacement… Il s'ajoute à ta journée, puis tu peux commencer.</p>${L.map(c=>`<button class="chk" style="width:100%" data-a="joinok" data-c="${c.id}">${ic('pin','sm')}<span style="flex:1;text-align:left"><b>${esc(c.nom)}</b><br><span class="muted" style="font-size:13px">${esc([c.adresse,c.ville].filter(Boolean).join(', '))}</span></span>${ic('plus','sm')}</button>`).join('')||'<div class="empty">Aucun autre chantier en cours.</div>'}<p class="muted" style="font-size:12px">Seuls les chantiers créés par le bureau apparaissent ici.</p>`)},
  joinok:d=>run(async()=>{const a=await API.join(S.user,+d.c,TODAY);D.aff.push(a);S.modal=null;toast('« '+chan(+d.c).nom+' » ajouté à ta journée')}),
@@ -808,11 +839,12 @@ const A={
   <div class="note-info">Le chantier est créé pour Franelst et le pointage démarre tout de suite.</div>
   <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="frok">${ic('play','sm')} Créer et commencer</button></div>`),
  frok:()=>{const g=id=>document.getElementById(id).value.trim();if(!g('fr_nom')){document.getElementById('fr_nom').style.borderColor='var(--red)';return}
-  const nx={fr:1,nom:g('fr_nom'),client:g('fr_cli'),adresse:g('fr_adr'),ville:g('fr_vil')};const op=needFait();if(op){askFait(op,nx);return}A.frsave(nx)},
+  const nx={fr:1,nom:g('fr_nom'),client:g('fr_cli'),adresse:g('fr_adr'),ville:g('fr_vil')};S.modal=null;gate(nx)},
  frsave:async x=>{let c;await run(async()=>{c=await API.createChantierFr({...x,consignes:'Chantier créé par '+ouv(S.user).prenom+' (Franelst).'},S.user,TODAY);D.chantiers.push(c);S.modal=null});if(c)startPointage('chantier',c.id)},
- bon:d=>{const inp=document.getElementById('bonIn');inp.dataset.id=d.id;inp.value='';inp.click()},
- bonsave:d=>run(async()=>{const p=D.pointages.find(x=>x.id===+d.id);const nom=document.getElementById('bon_nom').value.trim()||S.pendingBon.name;
-  const b=await API.addPointageBon(p.id,S.pendingBon.data||S.pendingBon.file,nom);p.bons=p.bons||[];p.bons.push(b);S.pendingBon=null;S.modal=null;toast('Bon de livraison ajouté au pointage')}),
+ bon:d=>{const inp=document.getElementById('bonIn');inp.dataset.c=d.c;S.bonAfter=d.after?S.pending:null;inp.value='';inp.click()},
+ bonsave:d=>run(async()=>{const c=+d.c;const cat=document.getElementById('bon_cat').value;const nom=document.getElementById('bon_nom').value.trim();
+  const m=await API.addMedia({chantier:c,ouvrier:S.user,type:'bon',cat,texte:nom,file:S.pendingBon.data||S.pendingBon.file});D.medias.unshift(m);S.pendingBon=null;S.modal=null;
+  toast('Bon enregistré · visible par toute l\'équipe et le bureau');const nx=S.bonAfter;S.bonAfter=null;S.pending=null;if(nx)setTimeout(()=>gate(nx),50)}),
  photo:d=>{const inp=document.getElementById('photoIn');inp.dataset.c=d.c;inp.value='';inp.click()},
  note:d=>openModal('Ajouter une note',`<label class="f">Type</label><select class="in" id="n_cat"><option>Info</option><option>Problème</option><option>Avant</option><option>Pendant</option><option>Après</option></select>
   <label class="f">Note</label><textarea class="in" id="n_txt" placeholder="ex. arrosage automatique endommagé côté nord"></textarea>
@@ -823,7 +855,7 @@ const A={
   run(async()=>{const m=await API.addMedia({chantier:+d.c,ouvrier:S.user,type:'photo',cat,texte,file:S.pendingImg});D.medias.unshift(m);S.pendingImg=null;S.modal=null;toast('Photo ajoutée')})},
  finish:d=>{const c=chan(+d.c);openModal('Chantier terminé ?',`<p>Confirmer que <b>${esc(c.nom)}</b> est terminé ? Le bureau le verra immédiatement.</p><p class="muted" style="font-size:14px">Astuce : ajoute une photo « Après » avant de confirmer.</p><div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn dark" data-a="finishok" data-c="${c.id}">${ic('check','sm')} Oui, terminé</button></div>`)},
  finishok:d=>run(async()=>{await API.finishChantier(+d.c);chan(+d.c).statut='te';S.modal=null;S.wch=null;toast('Chantier marqué comme terminé')}),
- mclose:()=>{S.modal=null;S.pending=null;render()},
+ mclose:()=>{S.modal=null;S.pending=null;S.bonAfter=null;render()},
  ovclose:()=>{S.modal=null;S.pending=null;render()},
 
  /* --- bons camions --- */
@@ -873,7 +905,7 @@ const A={
  chsave:d=>{const g=id=>document.getElementById(id).value.trim();if(!g('f_nom')){document.getElementById('f_nom').focus();return}
   const old=d.id?chan(+d.id):null;
   const c={id:d.id?+d.id:null,nom:g('f_nom'),client:g('f_client'),adresse:g('f_adr'),ville:g('f_ville'),debut:g('f_deb'),fin:g('f_fin'),statut:g('f_st'),consignes:g('f_cons'),soc:g('f_soc')};
-  const team=[...document.querySelectorAll('.f_team:checked')].map(x=>+x.value);
+  const team=[];
   run(async()=>{const saved=await API.saveChantier(c,old);upsertById(D.chantiers,saved);
    const start=saved.debut&&saved.debut>TODAY?saved.debut:TODAY;
    const days=workdaysBetween(start,saved.fin||(saved.debut&&saved.debut>TODAY?saved.debut:TODAY),130);
@@ -921,6 +953,7 @@ const A={
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||t.disabled)return;if(t.dataset.a==='ovclose'&&e.target!==t)return;if(t.tagName==='A')return;e.preventDefault();const f=A[t.dataset.a];if(f)f(t.dataset,t)});
 document.addEventListener('input',e=>{
  const k=e.target.dataset.bc;if(k&&S.bcd){S.bcd[k]=e.target.value;if(S.bcd.err&&e.target.value.trim()){S.bcd.err=S.bcd.err.filter(x=>x!==k);e.target.classList.remove('bad')}}
+ if(e.target.dataset.in==='chq'){const q=e.target.value.toLowerCase().trim();document.querySelectorAll('.card.ch[data-name]').forEach(el=>el.style.display=!q||el.dataset.name.includes(q)?'':'none')}
  if(e.target.dataset.in==='pnote'){const p=D.pointages.find(x=>x.id===+e.target.dataset.id);if(p){p.note=e.target.value;queueNote(p.id,p.note)}}
 });
 document.addEventListener('change',e=>{
@@ -937,13 +970,14 @@ function initInputs(){
   <label class="f">Type</label><select class="in" id="ph_cat"><option>Avant</option><option>Pendant</option><option>Après</option><option>Problème</option></select>
   <label class="f">Légende (facultatif)</label><input class="in" id="ph_txt">
   <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="photosave" data-c="${c}">Enregistrer</button></div>`)});
- document.getElementById('bonIn').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;const id=e.target.dataset.id;const isImg=f.type.startsWith('image/');
+ document.getElementById('bonIn').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;const cid=e.target.dataset.c;const isImg=f.type.startsWith('image/');
   let data=null;if(isImg){try{data=await compress(f,2000,.85)}catch(err){}}
   if(!isImg&&f.size>10*1024*1024){toast('Fichier trop lourd (10 Mo maximum)');return}
-  S.pendingBon={name:f.name,data,file:f};openModal('Ajouter un bon de livraison',`${data?`<img src="${data}" style="width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#F4F6F1">`:`<div class="bonrow"><span class="bi">${ic('receipt')}</span><b>${esc(f.name)}</b></div>`}
+  S.pendingBon={name:f.name,data,file:f};openModal('Bon de livraison / d\'enlèvement',`${data?`<img src="${data}" style="width:100%;max-height:240px;object-fit:contain;border-radius:12px;background:#F4F6F1">`:`<div class="bonrow"><span class="bi">${ic('receipt')}</span><b>${esc(f.name)}</b></div>`}
+  <label class="f">Type de bon</label><div class="socsw" style="margin-top:0" id="bon_sw"><button data-a="boncat" data-v="Livraison" class="on">Livraison fournisseur</button><button data-a="boncat" data-v="Enlèvement">Enlèvement</button></div><input type="hidden" id="bon_cat" value="Livraison">
   <label class="f">Fournisseur / contenu</label><input class="in" id="bon_nom" placeholder="ex. Pépinière — 24 arbustes">
-  <div class="note-info">Ce bon est rangé avec ce pointage et visible par le bureau pour la facturation. Il n'apparaît pas dans les photos du chantier.</div>
-  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="bonsave" data-id="${id}">Enregistrer</button></div>`)});
+  <div class="note-info">Une seule photo par chantier et par jour suffit : toute l'équipe et le bureau la voient.</div>
+  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="bonsave" data-c="${cid}">Enregistrer</button></div>`)});
 }
 window.addEventListener('online',()=>{S.offline=false;render();refresh(true)});
 window.addEventListener('offline',()=>{S.offline=true;render()});

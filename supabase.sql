@@ -109,7 +109,7 @@ create table if not exists public.medias (
   ouvrier_id  bigint references public.ouvriers on delete set null,
   date        date not null default ((now() at time zone 'Europe/Brussels')::date),
   heure       time not null default ((now() at time zone 'Europe/Brussels')::time),
-  type        text not null check (type in ('photo','note')),
+  type        text not null check (type in ('photo','note','bon')),
   cat         text not null default 'Info',
   texte       text not null default '',
   path        text,
@@ -142,6 +142,10 @@ create table if not exists public.bons_camions (
   modif_at   timestamptz,
   created_at timestamptz not null default now()
 );
+
+-- mise à jour déc. 2026 : bons de livraison / d'enlèvement rangés par chantier et par jour
+alter table public.medias drop constraint if exists medias_type_check;
+alter table public.medias add constraint medias_type_check check (type in ('photo','note','bon'));
 
 -- ---------- 2. Fonctions d'aide ----------
 create or replace function public.local_date() returns date
@@ -387,7 +391,7 @@ begin
   select * into op from pointages where ouvrier_id = me and fin is null
      and type not in ('intemperie','maladie','accident') order by date desc, debut desc limit 1;
   if op.id is not null then
-    if op.type = 'chantier' and btrim(op.note) = '' then raise exception 'note_requise'; end if;
+    if op.type <> 'trajet' and btrim(op.note) = '' then raise exception 'note_requise'; end if;
     update pointages set fin = case when op.date = public.local_date() then greatest(op.debut, public.local_time()) else time '20:30' end,
       auto = (op.date <> public.local_date()) where id = op.id;
   end if;
@@ -409,7 +413,7 @@ begin
   select * into r from pointages where id = p_id and ouvrier_id = me and fin is null;
   if r.id is null then raise exception 'pointage_introuvable'; end if;
   if p_note is not null then r.note := btrim(p_note); end if;
-  if r.type = 'chantier' and btrim(r.note) = '' then raise exception 'note_requise'; end if;
+  if r.type <> 'trajet' and btrim(r.note) = '' then raise exception 'note_requise'; end if;
   update pointages set note = r.note, fin = greatest(debut, public.local_time()), fin_lat = p_lat, fin_lng = p_lng
     where id = p_id returning * into r;
   return r;

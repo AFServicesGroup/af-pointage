@@ -1,5 +1,5 @@
 /* Service worker : permet d'installer l'app et de l'ouvrir même avec un réseau faible */
-const VERSION = 'af-v2';
+const VERSION = 'af-v3';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'config.js', 'manifest.webmanifest',
   'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
