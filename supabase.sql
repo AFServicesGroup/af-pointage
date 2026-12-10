@@ -76,7 +76,7 @@ create index if not exists affectations_date_idx on public.affectations(date);
 create table if not exists public.pointages (
   id          bigint generated always as identity primary key,
   ouvrier_id  bigint not null references public.ouvriers on delete cascade,
-  type        text not null check (type in ('chantier','trajet','depot','camion','intemperie','maladie','accident')),
+  type        text not null check (type in ('chantier','trajet','depot','camion','cont_dep','cont_rep','intemperie','maladie','accident')),
   date        date not null,
   debut       time,
   fin         time,
@@ -144,6 +144,8 @@ create table if not exists public.bons_camions (
 );
 
 -- mise à jour déc. 2026 : bons de livraison / d'enlèvement rangés par chantier et par jour
+alter table public.pointages drop constraint if exists pointages_type_check;
+alter table public.pointages add constraint pointages_type_check check (type in ('chantier','trajet','depot','camion','cont_dep','cont_rep','intemperie','maladie','accident'));
 alter table public.medias drop constraint if exists medias_type_check;
 alter table public.medias add constraint medias_type_check check (type in ('photo','note','bon'));
 
@@ -384,8 +386,8 @@ returns pointages language plpgsql security definer set search_path = public as 
 declare me bigint := public.my_ouvrier(); op pointages; r pointages; s text;
 begin
   if me is null then raise exception 'non_connecte'; end if;
-  if p_type not in ('chantier','trajet','depot','camion') then raise exception 'type_invalide'; end if;
-  if p_type = 'camion' and not public.my_camion() then raise exception 'reserve_camion'; end if;
+  if p_type not in ('chantier','trajet','depot','camion','cont_dep','cont_rep') then raise exception 'type_invalide'; end if;
+  if p_type in ('camion','cont_dep','cont_rep') and not public.my_camion() then raise exception 'reserve_camion'; end if;
   if p_type = 'chantier' and p_chantier is null then raise exception 'chantier_requis'; end if;
   if public.is_absent(me, public.local_date()) then raise exception 'absent'; end if;
   select * into op from pointages where ouvrier_id = me and fin is null

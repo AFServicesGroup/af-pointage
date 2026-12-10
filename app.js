@@ -6,6 +6,7 @@ const IC={
  stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',
  tipper:'<path d="M2 16V8h10v8"/><path d="M12 11h5l4 3v2h-9"/><path d="M2 8l3-4h6l1 4"/><circle cx="6" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>',
  truck:'<path d="M2 6h12v10H2z"/><path d="M14 9h4l3 3v4h-7"/><circle cx="6.5" cy="17.5" r="2"/><circle cx="17" cy="17.5" r="2"/>',
+ container:'<path d="M3 8h18l-2 11H5L3 8z"/><path d="M8 8V5h8v3"/><path d="M9 12v4M12 12v4M15 12v4"/>',
  depot:'<path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8"/><path d="M7 17h10"/>',
  rain:'<path d="M17.5 15a4 4 0 0 0 0-8 6 6 0 0 0-11.6 1.6A3.5 3.5 0 0 0 6.5 15z"/><path d="M8 18.5l-1 2.5M12 18.5l-1 2.5M16 18.5l-1 2.5"/>',
  cross:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>',
@@ -65,7 +66,7 @@ function workdaysBetween(a,b,max=130){const out=[];if(!a)return out;let d=a;if(!
 /* ---------- constantes métier ---------- */
 const ABS=['intemperie','maladie','accident'];
 const TYPES={
- chantier:{l:'Chantier',ic:'pin',p:'p-ch'},trajet:{l:'Trajet',ic:'truck',p:'p-tr'},depot:{l:'Dépôt',ic:'depot',p:'p-de'},camion:{l:'Transport camion',ic:'tipper',p:'p-cam'},
+ chantier:{l:'Chantier',ic:'pin',p:'p-ch'},trajet:{l:'Trajet',ic:'truck',p:'p-tr'},depot:{l:'Dépôt',ic:'depot',p:'p-de'},camion:{l:'Transport camion',ic:'tipper',p:'p-cam'},cont_dep:{l:'Dépôt container',ic:'container',p:'p-cam'},cont_rep:{l:'Reprise container',ic:'container',p:'p-cam'},
  intemperie:{l:'Intempérie',ic:'rain',p:'p-int',c:'int'},maladie:{l:'Maladie',ic:'cross',p:'p-mal',c:'mal'},accident:{l:'Accident du travail',ic:'bandage',p:'p-acc',c:'acc'}
 };
 const STATUTS={ec:{l:'En cours',p:'p-ec'},te:{l:'Clôturé',p:'p-te'}};
@@ -304,7 +305,7 @@ function wToday(){
   ${nowMin()>=18*60?`<div class="rappel">${ic('bell','sm')} Il est plus de 18h : pense à terminer ton pointage.</div>`:''}
   <label class="flbl">${nn?"Qu'as-tu fait ?<b>obligatoire</b>":'Remarque (facultatif)'}</label>
   <textarea data-in="pnote" data-id="${op.id}" class="${nn&&!op.note.trim()?'req':''}" placeholder="${isCh?'ex. pose des bordures côté rue, évacuation des déchets verts':nn?'ex. chargement de terre, entretien du matériel':'facultatif'}">${esc(op.note)}</textarea>
-  ${op.type==='camion'&&canBC(o)?`<button class="btn big mt12" style="background:var(--clair);color:var(--sapin)" data-a="bcnew">${ic('receipt')} Remplir un bon camion</button>`:''}
+  ${['camion','cont_rep'].includes(op.type)&&canBC(o)?`<button class="btn big mt12" style="background:var(--clair);color:var(--sapin)" data-a="bcnew">${ic('receipt')} Remplir un bon camion</button>`:''}
   ${isCh?`<label class="flbl">Bons de livraison / d'enlèvement du jour</label>
   ${bd.length?`<div class="bonsday">${bd.map(b=>`<div>${ic('receipt','sm')} ${bonLine(b)}</div>`).join('')}</div><div class="bonok">${ic('check','sm')} Déjà photographié pour ce chantier aujourd'hui</div>`:`<div class="bonok none">Personne n'a encore photographié de bon ici aujourd'hui.</div>`}
   <button class="btn sm ghostw mt8" data-a="bon" data-c="${op.chantier}">${ic('camera','sm')} Photographier un bon</button>`:''}
@@ -335,6 +336,7 @@ function wToday(){
   <button class="tile" data-a="start" data-t="trajet" ${dis}><span class="ib">${ic('truck')}</span>Trajet</button>
   <button class="tile" data-a="start" data-t="depot" ${dis}><span class="ib">${ic('depot')}</span>Dépôt</button>
   ${camTile}
+  ${canBC(o)?`<button class="tile cam" data-a="start" data-t="cont_dep" ${dis}><span class="ib">${ic('container')}</span>Dépôt container</button><button class="tile cam" data-a="start" data-t="cont_rep" ${dis}><span class="ib">${ic('container')}</span>Reprise container</button>`:''}
   ${soc==='fr'?`<button class="tile" data-a="frnew" ${dis}><span class="ib">${ic('plus')}</span>Créer un chantier</button>`:''}
  </div>
  <div class="sect">Ma journée</div><div class="card">${tl}</div>
@@ -643,7 +645,7 @@ function aHeures(){
   <p class="muted" style="font-size:12px;padding:0 12px 10px">Jours écoulés uniquement. Les heures Franelst sont comptées à part et ne sont pas incluses dans les jours et heures AF Services Group.</p>`;
  } else {
   const rows=D.chantiers.map(c=>{let t=0;const cells=wk.map(d=>{const m=D.pointages.filter(p=>p.chantier===c.id&&p.type==='chantier'&&p.date===d).reduce((s,p)=>s+dur(p),0);t+=m;return `<td style="text-align:center" class="${m?'':'muted'}">${m?fmtDur(m):'—'}</td>`}).join('');return t?`<tr class="cl" data-a="ach" data-c="${c.id}"><td><b>${esc(c.nom)}</b></td>${cells}<td class="num"><b>${fmtDur(t)}</b></td></tr>`:''}).join('');
-  const other=['trajet','depot','camion'].map(ty=>{let t=0;const cells=wk.map(d=>{const m=D.pointages.filter(p=>p.type===ty&&p.date===d).reduce((s,p)=>s+dur(p),0);t+=m;return `<td style="text-align:center">${m?fmtDur(m):'—'}</td>`}).join('');return `<tr><td><span class="pill ${TYPES[ty].p}">${TYPES[ty].l}</span> <span class="muted">(tous chantiers)</span></td>${cells}<td class="num"><b>${fmtDur(t)}</b></td></tr>`}).join('');
+  const other=['trajet','depot','camion','cont_dep','cont_rep'].map(ty=>{let t=0;const cells=wk.map(d=>{const m=D.pointages.filter(p=>p.type===ty&&p.date===d).reduce((s,p)=>s+dur(p),0);t+=m;return `<td style="text-align:center">${m?fmtDur(m):'—'}</td>`}).join('');return `<tr><td><span class="pill ${TYPES[ty].p}">${TYPES[ty].l}</span> <span class="muted">(tous chantiers)</span></td>${cells}<td class="num"><b>${fmtDur(t)}</b></td></tr>`}).join('');
   table=`<table class="t"><thead><tr><th>Chantier</th>${wk.map(d=>`<th style="text-align:center;text-transform:capitalize">${dayShort(d)}</th>`).join('')}<th class="num">Total</th></tr></thead><tbody>${rows}${other}</tbody></table>`;
  }
  return `<div class="mhead"><div><h1>Heures & absences</h1></div><div class="r"><button class="btn ghost" data-a="exk" data-v="jour">${ic('dl','sm')} Exporter</button><button class="btn prim" data-a="aabs">${ic('plus','sm')} Déclarer une absence</button></div></div>
@@ -890,7 +892,7 @@ const A={
  wclose:()=>{S.wch=null;render()},
  camlock:()=>toast('Transport camion : réservé aux chauffeurs autorisés'),
  start:d=>{if(wAbsent()){S.modal=null;toast("Pas de pointage possible aujourd'hui. Contacte le bureau.");return}
-  if(d.t==='camion'&&!canBC(S.user)){A.camlock();return}
+  if(['camion','cont_dep','cont_rep'].includes(d.t)&&!canBC(S.user)){A.camlock();return}
   gate({t:d.t,c:d.c})},
  faitok:async d=>{const el=document.getElementById('fait_txt');const v=el.value.trim();if(!v){el.classList.add('err');el.focus();return}
   const p=D.pointages.find(x=>x.id===+d.id);p.note=v;const nx=S.pending;S.pending=null;S.modal=null;
