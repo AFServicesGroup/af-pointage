@@ -337,6 +337,7 @@ function wToday(){
   <button class="tile" data-a="start" data-t="depot" ${dis}><span class="ib">${ic('depot')}</span>Dépôt</button>
   ${camTile}
   ${canBC(o)?`<button class="tile cam" data-a="start" data-t="cont_dep" ${dis}><span class="ib">${ic('container')}</span>Dépôt container</button><button class="tile cam" data-a="start" data-t="cont_rep" ${dis}><span class="ib">${ic('container')}</span>Reprise container</button>`:''}
+  ${soc!=='fr'&&ouv(o)&&ouv(o).createur?`<button class="tile" data-a="chnew"><span class="ib">${ic('plus')}</span>Nouveau chantier</button>`:''}
   ${soc==='fr'?`<button class="tile" data-a="frnew" ${dis}><span class="ib">${ic('plus')}</span>Créer un chantier</button>`:''}
  </div>
  <div class="sect">Ma journée</div><div class="card">${tl}</div>
@@ -702,7 +703,7 @@ function chForm(id){
  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="chsave" data-id="${id||''}">Enregistrer</button></div>`);
 }
 function oForm(id){
- const o=id?ouv(id):{prenom:'',nom:'',tel:'',actif:true,multi:false,camion:false};
+ const o=id?ouv(id):{prenom:'',nom:'',tel:'',actif:true,multi:false,camion:false,createur:false};
  const pin=id&&S.pins&&S.pins[id]?S.pins[id]:String(Math.floor(1000+Math.random()*9000));
  openModal(id?'Modifier la fiche':'Nouvel ouvrier',`
  <div class="row2"><div><label class="f">Prénom</label><input class="in" id="o_pre" value="${esc(o.prenom)}"></div><div><label class="f">Nom</label><input class="in" id="o_nom" value="${esc(o.nom)}"></div></div>
@@ -710,6 +711,7 @@ function oForm(id){
  <label class="f">Code PIN (4 chiffres)</label><input class="in" id="o_pin" value="${esc(pin)}" inputmode="numeric" maxlength="4" style="letter-spacing:6px;font-weight:700;font-size:18px">
  <label class="chk mt12"><input type="checkbox" id="o_act" ${o.actif?'checked':''}> Actif (apparaît dans la liste de connexion)</label>
  <label class="chk"><input type="checkbox" id="o_cam" ${o.camion?'checked':''}> Chauffeur camion (« Transport camion » et bons camions)</label>
+ <label class="chk"><input type="checkbox" id="o_crea" ${o.createur?'checked':''}> Peut créer des chantiers depuis son téléphone (visibles par tous)</label>
  <label class="chk"><input type="checkbox" id="o_multi" ${o.multi?'checked':''}> Travaille aussi pour Franelst (crée ses chantiers Franelst)</label>
  ${id?`<div class="foot" style="justify-content:flex-start;margin-top:10px"><button class="btn sm danger" data-a="odisc" data-id="${id}">${ic('out','sm')} Déconnecter ses téléphones</button></div>`:''}
  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="osave" data-id="${id||''}">Enregistrer</button></div>`);
@@ -911,6 +913,16 @@ const A={
   <div class="row2"><div><label class="f">Adresse</label><input class="in" id="fr_adr"></div><div><label class="f">Code postal + commune</label><input class="in" id="fr_vil"></div></div>
   <div class="note-info">Le chantier est créé pour Franelst et le pointage démarre tout de suite.</div>
   <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="frok">${ic('play','sm')} Créer et commencer</button></div>`),
+ chnew:()=>openModal('Nouveau chantier',`<label class="f">Nom du chantier <b class="req">obligatoire</b></label><input class="in" id="cn_nom" placeholder="ex. Haie M. Durand">
+  <label class="f">Client</label><input class="in" id="cn_cli">
+  <label class="f">Adresse</label><input class="in" id="cn_adr" placeholder="rue et numéro">
+  <label class="f">Code postal + commune</label><input class="in" id="cn_vil" placeholder="ex. 4000 Liège">
+  <label class="f">Consignes pour les ouvriers</label><textarea class="in" id="cn_cons" placeholder="facultatif"></textarea>
+  <div class="note-info">Le chantier apparaît tout de suite chez tous les ouvriers.</div>
+  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="chnewok">${ic('check','sm')} Créer le chantier</button></div>`),
+ chnewok:()=>{const g=id=>document.getElementById(id).value.trim();if(!g('cn_nom')){document.getElementById('cn_nom').style.borderColor='var(--red)';return}
+  const x={nom:g('cn_nom'),client:g('cn_cli'),adresse:g('cn_adr'),ville:g('cn_vil'),consignes:g('cn_cons')};
+  run(async()=>{const c=await API.createChantierAF(x,S.user,TODAY);D.chantiers.push(c);S.modal=null;toast('Chantier « '+c.nom+' » créé · visible par tous les ouvriers')})},
  frok:()=>{const g=id=>document.getElementById(id).value.trim();if(!g('fr_nom')){document.getElementById('fr_nom').style.borderColor='var(--red)';return}
   const nx={fr:1,nom:g('fr_nom'),client:g('fr_cli'),adresse:g('fr_adr'),ville:g('fr_vil')};S.modal=null;gate(nx)},
  frsave:async x=>{let c;await run(async()=>{c=await API.createChantierFr({...x,consignes:'Chantier créé par '+ouv(S.user).prenom+' (Franelst).'},S.user,TODAY);D.chantiers.push(c);S.modal=null});if(c)startPointage('chantier',c.id)},
@@ -1039,7 +1051,7 @@ const A={
  osave:d=>{const g=id=>document.getElementById(id).value.trim();const pin=g('o_pin');
   if(!g('o_pre')||!g('o_nom')){document.getElementById('o_pre').focus();return}
   if(!/^\d{4}$/.test(pin)){document.getElementById('o_pin').style.borderColor='var(--red)';toast('Le code PIN doit faire 4 chiffres');return}
-  const o={id:d.id?+d.id:null,prenom:g('o_pre'),nom:g('o_nom'),tel:g('o_tel'),actif:document.getElementById('o_act').checked,camion:document.getElementById('o_cam').checked,multi:document.getElementById('o_multi').checked};
+  const o={id:d.id?+d.id:null,prenom:g('o_pre'),nom:g('o_nom'),tel:g('o_tel'),actif:document.getElementById('o_act').checked,camion:document.getElementById('o_cam').checked,multi:document.getElementById('o_multi').checked,createur:document.getElementById('o_crea').checked};
   run(async()=>{const r=await API.saveOuvrier(o,pin);upsertById(D.ouvriers,r);S.pins=S.pins||{};S.pins[r.id]=pin;S.modal=null;toast('Fiche enregistrée · code PIN '+pin)})},
  showpin:d=>toast('Code PIN de '+ouv(+d.id).prenom+' : '+((S.pins||{})[+d.id]||'?')),
  odisc:d=>run(async()=>{await API.disconnectDevices(+d.id);if(S.devs)S.devs[+d.id]=0;S.modal=null;toast('Téléphones déconnectés : il devra retaper son code')}),

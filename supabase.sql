@@ -617,6 +617,18 @@ grant execute on function public.facturer_jours(bigint, date[], text, text, text
 revoke all on function public.annuler_facture(bigint) from public, anon;
 grant execute on function public.annuler_facture(bigint) to authenticated;
 
+-- ---------- 4d. Création de chantiers depuis le téléphone ----------
+-- Ouvriers autorisés à créer des chantiers depuis leur téléphone (déc. 2026)
+alter table public.ouvriers add column if not exists createur boolean not null default false;
+create or replace function public.my_createur() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select createur from ouvriers where id = public.my_ouvrier()), false)
+$$;
+drop policy if exists chantiers_createur on public.chantiers;
+create policy chantiers_createur on public.chantiers for insert to authenticated
+  with check (soc = 'af' and createur = public.my_ouvrier() and public.my_createur()
+              and statut = 'ec' and facture = false);
+
 -- ---------- 5. Stockage des photos, bons et signatures ----------
 insert into storage.buckets (id, name, public)
   values ('fichiers', 'fichiers', false)

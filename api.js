@@ -15,7 +15,7 @@
   }
 
   /* ---------- conversions base -> application ---------- */
-  const mOuv = r => ({ id: r.id, prenom: r.prenom, nom: r.nom, tel: r.tel || '', actif: r.actif, multi: r.multi, camion: r.camion });
+  const mOuv = r => ({ id: r.id, prenom: r.prenom, nom: r.nom, tel: r.tel || '', actif: r.actif, multi: r.multi, camion: r.camion, createur: !!r.createur });
   const mChan = r => ({ id: r.id, nom: r.nom, client: r.client || '', adresse: r.adresse || '', ville: r.ville || '', lat: r.lat, lng: r.lng,
     debut: r.debut || '', fin: r.fin || '', statut: r.statut, consignes: r.consignes || '', soc: r.soc, createur: r.createur, facture: r.facture });
   const mAff = r => ({ id: r.id, ouvrier: r.ouvrier_id, date: r.date, chantier: r.chantier_id });
@@ -177,6 +177,11 @@
       return mChan(mustOk(await sb.from('chantiers').insert({ nom: x.nom, client: x.client, adresse: x.adresse, ville: x.ville,
         debut: date, soc: 'fr', createur: ouvrierId, consignes: x.consignes || '', lat: geo && geo.lat, lng: geo && geo.lng }).select().single()));
     },
+    async createChantierAF(x, ouvrierId, date) {
+      const geo = await API.geocode(x.adresse, x.ville);
+      return mChan(mustOk(await sb.from('chantiers').insert({ nom: x.nom, client: x.client, adresse: x.adresse, ville: x.ville,
+        debut: date, soc: 'af', createur: ouvrierId, consignes: x.consignes || '', lat: geo && geo.lat, lng: geo && geo.lng }).select().single()));
+    },
     async addMedia(m) {
       const path = m.file ? await upload('photos', m.file) : null;
       return mMedia(mustOk(await sb.from('medias').insert({ chantier_id: m.chantier, ouvrier_id: m.ouvrier || null, type: m.type,
@@ -259,7 +264,7 @@
       return rows.length ? mustOk(await sb.from('affectations').insert(rows).select()).map(mAff) : [];
     },
     async saveOuvrier(o, pin) {
-      const row = { prenom: o.prenom, nom: o.nom, tel: o.tel, actif: o.actif, multi: o.multi, camion: o.camion };
+      const row = { prenom: o.prenom, nom: o.nom, tel: o.tel, actif: o.actif, multi: o.multi, camion: o.camion, createur: !!o.createur };
       const r = mustOk(o.id ? await sb.from('ouvriers').update(row).eq('id', o.id).select().single()
                             : await sb.from('ouvriers').insert(row).select().single());
       mustOk(await sb.from('ouvrier_pins').upsert({ ouvrier_id: r.id, pin }));
