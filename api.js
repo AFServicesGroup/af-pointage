@@ -209,6 +209,27 @@
       return mustOk(await sb.from('bons_camions').update({ facture: v }).in('id', ids).select()).map(mBC);
     },
 
+    /* ---------- facturation ---------- */
+    async billingSummary() {
+      const [j, f] = await Promise.all([sb.rpc('jours_a_facturer'), sb.from('factures').select('id,chantier_id,ref,created_at').order('created_at', { ascending: false })]);
+      return { jours: mustOk(j), factures: mustOk(f) };
+    },
+    async billingDetail(cid) {
+      const [pts, med, fac, fj] = await Promise.all([
+        all(() => sb.from('pointages').select('*, pointage_bons(*)').eq('chantier_id', cid).eq('type', 'chantier').order('date', { ascending: false }).order('debut')),
+        all(() => sb.from('medias').select('*').eq('chantier_id', cid).eq('type', 'bon').order('date', { ascending: false })),
+        mustOk(await sb.from('factures').select('*').eq('chantier_id', cid).order('created_at', { ascending: false })),
+        mustOk(await sb.from('factures_jours').select('*').eq('chantier_id', cid))
+      ]);
+      await sign([...med.map(m => m.path), ...pts.flatMap(p => (p.pointage_bons || []).map(b => b.path))]);
+      return { pointages: pts.map(mPt), bons: med.map(mMedia), factures: fac, jours: fj };
+    },
+    async facturer(cid, dates, ref, note) {
+      return mustOk(await sb.rpc('facturer_jours', { p_chantier: cid, p_dates: dates, p_ref: ref || '', p_note: note || '' }));
+    },
+    async annulerFacture(id) { mustOk(await sb.from('factures').delete().eq('id', id)); },
+    async setStatut(cid, statut) { return mChan(mustOk(await sb.from('chantiers').update({ statut }).eq('id', cid).select().single())); },
+
     /* ---------- côté bureau ---------- */
     async saveChantier(c, old) {
       const row = { nom: c.nom, client: c.client, adresse: c.adresse, ville: c.ville, debut: c.debut || null, fin: c.fin || null,

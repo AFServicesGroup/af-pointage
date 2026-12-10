@@ -344,3 +344,7 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:5px;font-size:13px}
 .in.chq{margin-bottom:10px}
 .btn.stopc{background:#FBEBEB;color:var(--red);border:1px solid #F3C9C9}
 .hint2{font-size:12px;color:#B9CDBF;text-align:center;margin-top:8px}
+.fbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:6px 0 12px;position:sticky;top:8px;z-index:5;box-shadow:0 6px 16px -10px rgba(0,0,0,.25)}
+.ftab td{vertical-align:top}
+.ftab tr.fdone td{background:#F7F8F5;color:#7B857F}
+.fchk{width:20px;height:20px;accent-color:var(--sapin);cursor:pointer}

@@ -486,6 +486,63 @@ grant execute on function public.totaux_chantiers() to authenticated;
 revoke all on function public.bons_par_chantier() from public, anon;
 grant execute on function public.bons_par_chantier() to authenticated;
 
+-- ---------- 4b. Facturation par journées de chantier (déc. 2026)
+create table if not exists public.factures (
+  id          bigint generated always as identity primary key,
+  chantier_id bigint not null references public.chantiers on delete cascade,
+  ref         text not null default '',
+  note        text not null default '',
+  created_by  text,
+  created_at  timestamptz not null default now()
+);
+create table if not exists public.factures_jours (
+  chantier_id bigint not null references public.chantiers on delete cascade,
+  date        date not null,
+  facture_id  bigint not null references public.factures on delete cascade,
+  primary key (chantier_id, date)          -- une journée ne peut être facturée qu'une seule fois
+);
+alter table public.factures enable row level security;
+alter table public.factures_jours enable row level security;
+drop policy if exists factures_admin on public.factures;
+drop policy if exists factures_jours_admin on public.factures_jours;
+create policy factures_admin on public.factures for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+create policy factures_jours_admin on public.factures_jours for all to authenticated
+  using (public.is_admin()) with check (public.is_admin());
+
+-- Journées et heures pas encore facturées, par chantier
+create or replace function public.jours_a_facturer()
+returns table (chantier_id bigint, jours bigint, minutes bigint)
+language sql stable security invoker set search_path = public as $$
+  select p.chantier_id, count(distinct p.date), round(sum(extract(epoch from (p.fin - p.debut)) / 60))::bigint
+    from pointages p
+   where p.type = 'chantier' and p.chantier_id is not null and p.fin is not null
+     and not exists (select 1 from factures_jours f where f.chantier_id = p.chantier_id and f.date = p.date)
+   group by 1
+$$;
+
+-- Marquer des journées comme facturées (refuse une journée déjà facturée)
+create or replace function public.facturer_jours(p_chantier bigint, p_dates date[], p_ref text, p_note text)
+returns bigint language plpgsql security definer set search_path = public as $$
+declare fid bigint;
+begin
+  if not public.is_admin() then raise exception 'non_autorise'; end if;
+  if p_dates is null or array_length(p_dates, 1) is null then raise exception 'aucune_journee'; end if;
+  if exists (select 1 from factures_jours where chantier_id = p_chantier and date = any(p_dates)) then
+    raise exception 'deja_facture';
+  end if;
+  insert into factures (chantier_id, ref, note, created_by)
+    values (p_chantier, coalesce(p_ref, ''), coalesce(p_note, ''), auth.jwt() ->> 'email') returning id into fid;
+  insert into factures_jours (chantier_id, date, facture_id)
+    select p_chantier, d, fid from unnest(p_dates) as d;
+  return fid;
+end $$;
+
+revoke all on function public.jours_a_facturer() from public, anon;
+grant execute on function public.jours_a_facturer() to authenticated;
+revoke all on function public.facturer_jours(bigint, date[], text, text) from public, anon;
+grant execute on function public.facturer_jours(bigint, date[], text, text) to authenticated;
+
 -- ---------- 5. Stockage des photos, bons et signatures ----------
 insert into storage.buckets (id, name, public)
   values ('fichiers', 'fichiers', false)

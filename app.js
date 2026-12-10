@@ -68,7 +68,7 @@ const TYPES={
  chantier:{l:'Chantier',ic:'pin',p:'p-ch'},trajet:{l:'Trajet',ic:'truck',p:'p-tr'},depot:{l:'Dépôt',ic:'depot',p:'p-de'},camion:{l:'Transport camion',ic:'tipper',p:'p-cam'},
  intemperie:{l:'Intempérie',ic:'rain',p:'p-int',c:'int'},maladie:{l:'Maladie',ic:'cross',p:'p-mal',c:'mal'},accident:{l:'Accident du travail',ic:'bandage',p:'p-acc',c:'acc'}
 };
-const STATUTS={ec:{l:'En cours',p:'p-ec'},te:{l:'Terminé',p:'p-te'}};
+const STATUTS={ec:{l:'En cours',p:'p-ec'},te:{l:'Clôturé',p:'p-te'}};
 const SOCS={af:'AF Services Group',fr:'Franelst'};
 const HORS_ZONE=300;
 const CFG=window.AF_CONFIG||{};
@@ -147,7 +147,7 @@ async function loadData(){
  const m=mondayOf(TODAY), from=addDays(m,-14), to=addDays(m,13);
  const nd=await API.load(from,to,{bons:isAdmin()||canBCme()});
  D=nd;S.range={from,to};S.lastLoad=Date.now();
- if(isAdmin())S.totals=await API.chantierTotals().catch(()=>null);
+ if(isAdmin()){S.totals=await API.chantierTotals().catch(()=>null);S.bill=await API.billingSummary().catch(()=>null)}
 }
 function canBCme(){return S.me&&S.me.ouvrier&&S.me.ouvrier.camion}
 async function ensureWeek(off){
@@ -379,7 +379,7 @@ function wChantier(){
  </div>
  <div class="sect">Bons de livraison / d'enlèvement aujourd'hui</div><div class="card">${bd.length?bd.map(b=>`<div class="jr" style="align-items:center">${ic('receipt')}<div>${bonLine(b)}</div></div>`).join(''):'<div class="empty" style="padding:6px 0">Aucun bon photographié aujourd\'hui.</div>'}<button class="btn sm ghost mt8" data-a="bon" data-c="${c.id}">${ic('camera','sm')} Photographier un bon</button></div>
  <div class="sect">Photos & notes</div><div class="card">${ms.length?ms.map(mediaRow).join(''):'<div class="empty">Rien pour le moment.</div>'}</div>
- ${c.statut!=='te'?`<button class="btn big dark mt16" data-a="finish" data-c="${c.id}">${ic('check')} Chantier terminé</button>`:`<div class="card mt16" style="text-align:center"><b>${ic('check','sm')} Chantier terminé</b></div>`}
+ <p class="hint">À la fin de ta journée, clôture simplement ton pointage. C'est le bureau qui clôture le chantier.</p>
  <div style="height:10px"></div></div>`;
 }
 function mediaRow(m){
@@ -512,10 +512,10 @@ function alerts(){
 function adminApp(){
  const al=alerts().length;
  const n=(v,i,l,b)=>`<button data-a="av" data-v="${v}" class="${S.av===v||(v==='chantiers'&&S.av==='chantier')?'on':''}">${ic(i)}${l}${b?`<span class="badge">${b}</span>`:''}</button>`;
- const views={dash:aDash,chantiers:aChantiers,chantier:aChantier,planning:aPlanning,ouvriers:aOuvriers,heures:aHeures,bons:aBons,reglages:aReglages};
+ const views={fact:aFact,fchantier:aFactCh,dash:aDash,chantiers:aChantiers,chantier:aChantier,planning:aPlanning,ouvriers:aOuvriers,heures:aHeures,bons:aBons,reglages:aReglages};
  const v=(views[S.av]||aDash)();
  return `<div class="admin"><nav class="side"><div class="logo"><img src="${LOGO}" alt=""><b>AF Services<small>Gestion chantiers</small></b></div>
- ${n('dash','home','Tableau de bord',al)}${n('chantiers','list','Chantiers')}${n('bons','truck','Bons camions',D.bc.filter(b=>!b.facture).length)}${n('ouvriers','users','Ouvriers')}${n('heures','clock','Heures & absences')}${n('reglages','gear','Réglages')}
+ ${n('dash','home','Tableau de bord',al)}${n('chantiers','list','Chantiers')}${n('fact','receipt','Facturation',billCount())}${n('bons','truck','Bons camions',D.bc.filter(b=>!b.facture).length)}${n('ouvriers','users','Ouvriers')}${n('heures','clock','Heures & absences')}${n('reglages','gear','Réglages')}
  <button class="mobonly" data-a="refresh">${ic('refresh')}Actualiser</button><button class="mobonly" data-a="logout">${ic('out')}Quitter</button>
  <div class="who">Connecté : ${esc(S.me&&S.me.email||'')}<div class="whoacts"><button data-a="refresh">${ic('refresh','sm')} Actualiser</button><button data-a="logout">${ic('out','sm')} Se déconnecter</button></div></div></nav><main class="main">${v}</main></div>`;
 }
@@ -537,7 +537,7 @@ function aDash(){
  ${!act.length?`<div class="panel" style="margin-bottom:16px"><h2>${ic('alert','sm')} Pour commencer</h2><p style="margin:0">1. Créez les fiches des ouvriers (menu <b>Ouvriers</b>) avec leur code PIN.<br>2. Créez vos chantiers.<br>3. Remplissez le <b>Planning</b>.<br>4. Envoyez le lien de l'application aux ouvriers pour qu'ils l'installent.</p></div>`:''}
  <div class="kpis"><div class="kpi"><div class="v">${enService}<span style="font-size:18px;color:var(--muted)">/${act.length}</span></div><div class="l">En service maintenant</div></div>
  <div class="kpi"><div class="v">${fmtDur(hJour)}</div><div class="l">Heures pointées aujourd'hui</div></div>
- <button class="kpi ${D.chantiers.some(c=>c.statut==='te'&&!c.facture)?'w':''}" data-a="gotf"><div class="v">${D.chantiers.filter(c=>c.statut==='te'&&!c.facture).length}</div><div class="l">Chantiers terminés à facturer</div></button>
+ <button class="kpi ${billDays()?'w':''}" data-a="gotf"><div class="v">${billDays()}</div><div class="l">Journées à facturer (${billCount()} chantier(s))</div></button>
  <div class="kpi ${al.length?'w':''}"><div class="v">${al.length}</div><div class="l">Pointages à vérifier (14 j)</div></div></div>
  <div class="cols"><div class="panel"><h2>Qui est où, maintenant</h2>
  ${act.map(o=>{const op=openOf(o.id);const pl=[...new Set(psOf(o.id,TODAY).filter(p=>p.type==='chantier').map(label))].join(' + ');
@@ -563,13 +563,13 @@ function chCard(c){
  <span class="bt"><span class="pill ${live?'p-live':'p-nc'}">${live} sur place</span><b class="disp">${fmtDur(chHours(c.id))}</b></span></button>`;
 }
 function aChantiers(){
- const F={all:()=>true,ec:c=>c.statut==='ec',te:c=>c.statut==='te',tf:c=>c.statut==='te'&&!c.facture};
+ const F={all:()=>true,ec:c=>c.statut==='ec',te:c=>c.statut==='te',tf:c=>!!billOf(c.id)};
  const f=S.afilter, list=D.chantiers.filter(F[f]).sort((a,b)=>(b.debut||'').localeCompare(a.debut||''));
  const t=(v,l)=>`<button data-a="afilter" data-v="${v}" class="${f===v?'on':''}">${l} (${D.chantiers.filter(F[v]).length})</button>`;
  return `<div class="mhead"><div><h1>Chantiers</h1></div><div class="r"><button class="btn prim" data-a="chform">${ic('plus','sm')} Nouveau chantier</button></div></div>
- <div class="tabs" style="margin-bottom:14px">${t('ec','En cours')}${t('te','Terminés')}${t('tf','À facturer')}${t('all','Tous')}</div>
+ <div class="tabs" style="margin-bottom:14px">${t('ec','En cours')}${t('te','Clôturés')}${t('tf','À facturer')}${t('all','Tous')}</div>
  <div class="tw"><table class="t"><thead><tr><th>Chantier</th><th>Client</th><th>Lieu</th><th>Dates prévues</th><th>Statut</th><th>Facturation</th><th class="num">Bons</th><th class="num">Heures</th></tr></thead><tbody>
- ${list.map(c=>`<tr class="cl" data-a="ach" data-c="${c.id}"><td><b>${esc(c.nom)}</b>${socPill(c)}${c.lat==null&&(c.adresse||c.ville)?' <span class="pill p-warn" title="Adresse introuvable sur la carte : le contrôle de position est désactivé">GPS ?</span>':''}</td><td>${esc(c.client)}</td><td>${esc(c.ville)}</td><td>${fmtDate(c.debut)} → ${fmtDate(c.fin)}</td><td><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></td><td>${c.statut==='te'?(c.facture?'<span class="pill p-fa">Facturé</span>':'<span class="pill p-tf">À facturer</span>'):'<span class="muted">—</span>'}</td><td class="num">${chBonsN(c.id)||'<span class="muted">—</span>'}</td><td class="num"><b>${fmtDur(chHours(c.id))}</b></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Aucun chantier.</td></tr>'}
+ ${list.map(c=>`<tr class="cl" data-a="ach" data-c="${c.id}"><td><b>${esc(c.nom)}</b>${socPill(c)}${c.lat==null&&(c.adresse||c.ville)?' <span class="pill p-warn" title="Adresse introuvable sur la carte : le contrôle de position est désactivé">GPS ?</span>':''}</td><td>${esc(c.client)}</td><td>${esc(c.ville)}</td><td>${fmtDate(c.debut)} → ${fmtDate(c.fin)}</td><td><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></td><td>${billOf(c.id)?`<span class="pill p-tf">${billOf(c.id).jours} j. à facturer</span>`:'<span class="muted">—</span>'}</td><td class="num">${chBonsN(c.id)||'<span class="muted">—</span>'}</td><td class="num"><b>${fmtDur(chHours(c.id))}</b></td></tr>`).join('')||'<tr><td colspan="8" class="empty">Aucun chantier.</td></tr>'}
  </tbody></table></div>`;
 }
 function aChantier(){
@@ -585,7 +585,7 @@ function aChantier(){
  const ld='<div class="empty">Chargement…</div>';
  return `<button class="back" data-a="av" data-v="chantiers">${ic('left','sm')} Tous les chantiers</button>
  <div class="mhead"><div><h1>${esc(c.nom)}</h1><div class="sub" style="text-transform:none">${esc(c.client)}</div></div>
- <div class="r">${socPill(c)}<span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span>${c.statut==='te'?(c.facture?`<button class="btn ghost" data-a="fact" data-c="${c.id}" data-v="0">Facturé ✓ (annuler)</button>`:`<button class="btn prim" data-a="fact" data-c="${c.id}" data-v="1">${ic('check','sm')} Marquer comme facturé</button>`):''}<button class="btn ghost" data-a="chform" data-c="${c.id}">${ic('edit','sm')} Modifier</button></div></div>
+ <div class="r">${socPill(c)}<span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span><button class="btn prim" data-a="fopen" data-c="${c.id}">${ic('receipt','sm')} Facturation${billOf(c.id)?` (${billOf(c.id).jours} j.)`:''}</button><button class="btn ghost" data-a="chform" data-c="${c.id}">${ic('edit','sm')} Modifier</button></div></div>
  <div class="det"><div class="panel"><h2>Informations</h2><dl class="kv">
  <dt>Adresse</dt><dd>${esc([c.adresse,c.ville].filter(Boolean).join(', '))||'—'} ${c.adresse||c.ville?`<a target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}">carte</a>`:''}${c.lat==null&&(c.adresse||c.ville)?'<br><span class="pill p-warn">Adresse non trouvée sur la carte : pas de contrôle de position</span>':''}</dd><dt>Dates prévues</dt><dd>${fmtDate(c.debut)} → ${fmtDate(c.fin)}</dd>
  <dt>Ouvriers passés</dt><dd>${!all?'…':esc([...new Set(ps.map(p=>ouv(p.ouvrier)?.prenom).filter(Boolean))].join(', ')||'—')}</dd>
@@ -732,6 +732,64 @@ function exportModal(kind='jour'){
  <div class="tabs" style="margin-bottom:10px"><button data-a="exk" data-v="jour" class="${kind==='jour'?'on':''}">Total par ouvrier et par jour</button><button data-a="exk" data-v="det" class="${kind==='det'?'on':''}">Détail des pointages</button></div>
  <pre class="csv" id="csvbox">${esc(csv(kind))}</pre>
  <div class="foot"><button class="btn ghost" data-a="copycsv">${ic('copy','sm')} Copier</button><button class="btn prim" data-a="dlcsv" data-v="${kind}">${ic('dl','sm')} Télécharger (Excel)</button></div>`);
+}
+
+/* ======== FACTURATION (par journées de chantier) ======== */
+const billOf=cid=>{const r=S.bill&&S.bill.jours.find(x=>x.chantier_id===cid);return r&&Number(r.jours)>0?{jours:Number(r.jours),minutes:Number(r.minutes)}:null};
+const billDays=()=>S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.jours),0):0;
+const billCount=()=>S.bill?S.bill.jours.filter(r=>Number(r.jours)>0).length:0;
+function aFact(){
+ const f=S.ffilter||'tf';
+ const list=D.chantiers.filter(c=>f==='all'||billOf(c.id));
+ const groups={};list.forEach(c=>{const k=(c.client||'Sans client').trim();(groups[k]=groups[k]||[]).push(c)});
+ const lastF=cid=>S.bill&&S.bill.factures.find(x=>x.chantier_id===cid);
+ const keys=Object.keys(groups).sort((a,b)=>a.localeCompare(b));
+ return `<div class="mhead"><div><h1>Facturation</h1><div class="sub" style="text-transform:none">Tous les pointages de chaque chantier, classés par client. Cochez les journées à facturer.</div></div></div>
+ <div class="kpis"><div class="kpi ${billDays()?'w':''}"><div class="v">${billDays()}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${billCount()}</div><div class="l">Chantiers concernés</div></div><div class="kpi"><div class="v">${fmtDur(S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.minutes),0):0)}</div><div class="l">Heures à facturer</div></div></div>
+ <div class="tabs" style="margin:6px 0 14px"><button data-a="ffilter" data-v="tf" class="${f==='tf'?'on':''}">À facturer</button><button data-a="ffilter" data-v="all" class="${f==='all'?'on':''}">Tous les chantiers</button></div>
+ ${!S.bill?'<div class="empty">Chargement…</div>':keys.length?keys.map(k=>`<div class="panel" style="margin-bottom:14px"><h2>${ic('users','sm')} ${esc(k)}</h2>
+  <div class="tw" style="box-shadow:none;border:0"><table class="t"><thead><tr><th>Chantier</th><th>Commune</th><th>Statut</th><th class="num">Journées à facturer</th><th class="num">Heures à facturer</th><th>Dernière facture</th></tr></thead><tbody>
+  ${groups[k].sort((a,b)=>a.nom.localeCompare(b.nom)).map(c=>{const b=billOf(c.id),lf=lastF(c.id);return `<tr class="cl" data-a="fopen" data-c="${c.id}"><td><b>${esc(c.nom)}</b>${socPill(c)}</td><td>${esc(c.ville)}</td><td><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></td><td class="num">${b?`<span class="pill p-tf">${b.jours}</span>`:'<span class="muted">—</span>'}</td><td class="num"><b>${b?fmtDur(b.minutes):'—'}</b></td><td>${lf?`${esc(lf.ref||'sans réf.')} · ${fmtDate(lf.created_at.slice(0,10))}`:'<span class="muted">—</span>'}</td></tr>`}).join('')}
+  </tbody></table></div></div>`).join(''):`<div class="panel empty">${f==='tf'?'Rien à facturer pour le moment.':'Aucun chantier.'}</div>`}`;
+}
+function fDays(){
+ const d=S.fdet;if(!d)return [];
+ const inv={};d.jours.forEach(j=>inv[j.date]=d.factures.find(f=>f.id===j.facture_id)||{ref:'',created_at:''});
+ const byD={};
+ d.pointages.forEach(p=>{const x=byD[p.date]=byD[p.date]||{date:p.date,ouv:{},min:0,notes:[],open:false,bons:[]};
+  if(!p.fin)x.open=true;const m=p.fin?dur(p):0;x.min+=m;x.ouv[p.ouvrier]=(x.ouv[p.ouvrier]||0)+m;if(p.note)x.notes.push({o:p.ouvrier,t:p.note});(p.bons||[]).forEach(b=>x.bons.push({img:b.img,l:b.nom||'Bon'}))});
+ d.bons.forEach(b=>{const x=byD[b.date]=byD[b.date]||{date:b.date,ouv:{},min:0,notes:[],open:false,bons:[]};x.bons.push({img:b.img,l:b.cat+(b.texte?' · '+b.texte:'')})});
+ return Object.values(byD).sort((a,b)=>b.date.localeCompare(a.date)).map(x=>({...x,inv:inv[x.date]||null}));
+}
+function aFactCh(){
+ const c=chan(S.fch);if(!c){S.av='fact';return aFact()}
+ const days=fDays(), sel=S.fsel||new Set();
+ const todo=days.filter(x=>!x.inv&&!x.open&&x.min>0), done=days.filter(x=>x.inv);
+ const selMin=days.filter(x=>sel.has(x.date)).reduce((s,x)=>s+x.min,0);
+ const rows=days.map(x=>{const can=!x.inv&&!x.open&&x.min>0;
+  return `<tr class="${x.inv?'fdone':''}"><td style="width:34px">${can?`<input type="checkbox" class="fchk" data-fd="${x.date}" ${sel.has(x.date)?'checked':''}>`:x.inv?ic('check','sm'):''}</td>
+  <td style="white-space:nowrap"><b style="text-transform:capitalize">${dayShort(x.date)}</b><br><span class="muted" style="font-size:12px">${fmtDate(x.date)}</span></td>
+  <td>${Object.entries(x.ouv).map(([o,m])=>`<div style="white-space:nowrap">${esc(ouv(+o)?.prenom||'?')} <span class="muted">${fmtDur(m)}</span></div>`).join('')}</td>
+  <td class="num"><b>${fmtDur(x.min)}</b></td>
+  <td style="min-width:220px;font-size:13px">${x.notes.map(n=>`<div>« ${esc(n.t)} » <span class="muted">— ${esc(ouv(n.o)?.prenom||'')}</span></div>`).join('')||'<span class="muted">—</span>'}</td>
+  <td style="font-size:13px">${x.bons.map(b=>b.img?`<div><a href="${b.img}" target="_blank" rel="noopener">${ic('receipt','sm')} ${esc(b.l)}</a></div>`:`<div>${ic('receipt','sm')} ${esc(b.l)}</div>`).join('')||'<span class="muted">—</span>'}</td>
+  <td>${x.inv?`<span class="pill p-fa">Facturée${x.inv.ref?' · '+esc(x.inv.ref):''}</span><div class="muted" style="font-size:11px;margin-top:2px">le ${fmtDate((x.inv.created_at||'').slice(0,10))}</div>`:x.open?'<span class="pill p-live">Pointage en cours</span>':x.min>0?'<span class="pill p-tf">À facturer</span>':'<span class="muted">—</span>'}</td></tr>`}).join('');
+ return `<button class="back" data-a="av" data-v="fact">${ic('left','sm')} Facturation</button>
+ <div class="mhead"><div><h1>${esc(c.nom)}</h1><div class="sub" style="text-transform:none">${esc(c.client||'Sans client')}${c.ville?' · '+esc(c.ville):''}</div></div>
+ <div class="r"><span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span>${c.statut==='ec'?`<button class="btn ghost" data-a="chclose" data-c="${c.id}">${ic('check','sm')} Clôturer le chantier</button>`:`<button class="btn ghost" data-a="chreopen" data-c="${c.id}">Rouvrir le chantier</button>`}<button class="btn ghost" data-a="ach" data-c="${c.id}">Fiche chantier</button></div></div>
+ ${!S.fdet?'<div class="empty">Chargement des pointages…</div>':`
+ <div class="kpis"><div class="kpi ${todo.length?'w':''}"><div class="v">${todo.length}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${fmtDur(todo.reduce((s,x)=>s+x.min,0))}</div><div class="l">Heures à facturer</div></div><div class="kpi"><div class="v">${done.length}</div><div class="l">Journées déjà facturées</div></div></div>
+ <div class="fbar"><div><b>${sel.size}</b> journée(s) cochée(s) · <b>${fmtDur(selMin)}</b></div>
+ <div class="flex"><button class="btn sm ghost" data-a="fselall" ${todo.length?'':'disabled'}>Tout cocher</button><button class="btn sm ghost" data-a="fselnone" ${sel.size?'':'disabled'}>Tout décocher</button><button class="btn sm ghost" data-a="fexp">${ic('dl','sm')} Exporter</button><button class="btn prim" data-a="ffacturer" ${sel.size?'':'disabled'}>${ic('check','sm')} Marquer comme facturées</button></div></div>
+ <div class="tw"><table class="t ftab"><thead><tr><th></th><th>Journée</th><th>Ouvriers</th><th class="num">Heures</th><th>Travail effectué</th><th>Bons</th><th>État</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="empty">Aucun pointage sur ce chantier.</td></tr>'}</tbody></table></div>
+ <p class="muted" style="font-size:12px">Une journée déjà facturée est verrouillée : elle ne peut plus être cochée ni facturée une deuxième fois. Une journée avec un pointage encore en cours ne peut pas être facturée.</p>
+ ${S.fdet.factures.length?`<div class="panel mt16"><h2>${ic('receipt','sm')} Factures enregistrées</h2>${S.fdet.factures.map(f=>{const n=S.fdet.jours.filter(j=>j.facture_id===f.id);return `<div class="who-row"><span class="av" style="background:var(--clair-2)">${ic('receipt','sm')}</span><span class="n" style="flex:1"><b>${esc(f.ref||'Sans référence')}</b> <span class="muted">· ${n.length} journée(s) · le ${fmtDate(f.created_at.slice(0,10))}${f.created_by?' par '+esc(f.created_by):''}</span>${f.note?`<br><span class="muted" style="font-size:12px">${esc(f.note)}</span>`:''}</span><button class="btn sm ghost" data-a="fannul" data-id="${f.id}">Annuler</button></div>`}).join('')}</div>`:''}`}`;
+}
+function fCSV(dates){
+ const q=s=>'"'+String(s||'').replace(/"/g,'""')+'"';const c=chan(S.fch);
+ const L=['Client;Chantier;Date;Ouvrier;Heures (décimal);Heures;Travail effectué'];
+ fDays().filter(x=>dates.includes(x.date)).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>Object.entries(x.ouv).forEach(([o,m])=>L.push([q(c.client),q(c.nom),fmtDate(x.date),q(fullName(ouv(+o))),fmtDec(m),fmtDur(m),q(x.notes.filter(n=>n.o===+o).map(n=>n.t).join(' / '))].join(';'))));
+ return L.join('\n');
 }
 
 /* ======== ACTIONS ======== */
@@ -894,13 +952,34 @@ const A={
  av:d=>{S.av=d.v;render();window.scrollTo(0,0);
   if(d.v==='ouvriers')run(async()=>{const [p,dv]=await Promise.all([API.getPins(),API.devicesCount()]);S.pins=p;S.devs=dv},{busy:'quiet'});
   if(d.v==='reglages')run(async()=>{S.adm=await API.admins()},{busy:'quiet'});
-  if(d.v==='chantiers'||d.v==='dash')run(async()=>{S.totals=await API.chantierTotals()},{busy:'quiet'})},
+  if(d.v==='chantiers'||d.v==='dash'||d.v==='fact')run(async()=>{S.totals=await API.chantierTotals();S.bill=await API.billingSummary()},{busy:'quiet'})},
  ach:d=>{S.ach=+d.c;S.achPts=null;S.av='chantier';render();window.scrollTo(0,0);run(async()=>{S.achPts=await API.chantierDetail(S.ach)},{busy:'quiet'})},
  afilter:d=>{S.afilter=d.v;render()},
  hwk:d=>{S.hweek=+d.v;render();ensureWeek(S.hweek)},
  pwk:d=>{S.pweek=+d.v;render();ensureWeek(S.pweek)},
  hmode:d=>{S.hmode=d.v;render()},
- gotf:()=>{S.afilter='tf';A.av({v:'chantiers'})},
+ gotf:()=>A.av({v:'fact'}),
+ ffilter:d=>{S.ffilter=d.v;render()},
+ fopen:d=>{S.fch=+d.c;S.fdet=null;S.fsel=new Set();S.av='fchantier';render();window.scrollTo(0,0);run(async()=>{S.fdet=await API.billingDetail(S.fch)},{busy:'quiet'})},
+ fselall:()=>{S.fsel=new Set(fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date));render()},
+ fselnone:()=>{S.fsel=new Set();render()},
+ fexp:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date);
+  openModal('Exporter les journées',`<p class="muted" style="margin-top:-4px">${sel.length?'Journées cochées':'Toutes les journées à facturer'} · ${dates.length} journée(s)</p><pre class="csv" id="csvbox">${esc(fCSV(dates))}</pre>
+  <div class="foot"><button class="btn ghost" data-a="copycsv">${ic('copy','sm')} Copier</button><button class="btn prim" data-a="fdl">${ic('dl','sm')} Télécharger (Excel)</button></div>`)},
+ fdl:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date);download('facturation-'+(chan(S.fch).nom||'chantier').replace(/[^a-z0-9]+/gi,'-')+'.csv',fCSV(dates))},
+ ffacturer:()=>{const sel=[...(S.fsel||[])].sort();if(!sel.length)return;const m=fDays().filter(x=>sel.includes(x.date)).reduce((s,x)=>s+x.min,0);
+  openModal('Marquer comme facturées',`<p style="margin-top:-4px"><b>${sel.length} journée(s)</b> · ${fmtDur(m)} sur <b>${esc(chan(S.fch).nom)}</b> :<br><span class="muted" style="font-size:13px">${sel.map(d=>fmtDate(d)).join(', ')}</span></p>
+  <label class="f">N° de facture (facultatif)</label><input class="in" id="f_ref" placeholder="ex. 2026-045">
+  <label class="f">Remarque (facultatif)</label><input class="in" id="f_note">
+  <div class="note-info">Ces journées seront verrouillées : impossible de les facturer une deuxième fois.</div>
+  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="ffactok">${ic('check','sm')} Confirmer</button></div>`)},
+ ffactok:()=>{const sel=[...(S.fsel||[])].sort();const ref=document.getElementById('f_ref').value.trim(),note=document.getElementById('f_note').value.trim();
+  run(async()=>{await API.facturer(S.fch,sel,ref,note);S.modal=null;S.fsel=new Set();S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast(sel.length+' journée(s) marquée(s) comme facturée(s)')})},
+ fannul:d=>openModal('Annuler cette facture ?',`<p>Les journées de cette facture redeviendront « à facturer ».</p><div class="foot"><button class="btn ghost" data-a="mclose">Non</button><button class="btn danger" data-a="fannulok" data-id="${d.id}">Oui, annuler</button></div>`),
+ fannulok:d=>run(async()=>{await API.annulerFacture(+d.id);S.modal=null;S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast('Facture annulée')}),
+ chclose:d=>openModal('Clôturer le chantier ?',`<p>Le chantier <b>${esc(chan(+d.c).nom)}</b> disparaîtra de l'app des ouvriers. Ses pointages restent ici pour la facturation.</p><div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn dark" data-a="chstatut" data-c="${d.c}" data-v="te">${ic('check','sm')} Clôturer</button></div>`),
+ chreopen:d=>A.chstatut({c:d.c,v:'ec'}),
+ chstatut:d=>run(async()=>{const c=await API.setStatut(+d.c,d.v);upsertById(D.chantiers,c);S.modal=null;toast(d.v==='te'?'Chantier clôturé':'Chantier rouvert : visible à nouveau par les ouvriers')}),
  pdet:d=>pdetModal(+d.o,d.d),
  fact:d=>run(async()=>{const c=await API.setFacture(+d.c,d.v==='1');upsertById(D.chantiers,c);toast(d.v==='1'?'Chantier marqué comme facturé':'Marqué « à facturer »')}),
  chform:d=>chForm(d.c?+d.c:null),
@@ -960,6 +1039,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  if(e.target.dataset.bc==='client'&&S.bcd){S.bcd.client=e.target.value;if(S.bcd.err)S.bcd.err=S.bcd.err.filter(x=>x!=='client');render()}
+ if(e.target.classList.contains('fchk')){S.fsel=S.fsel||new Set();if(e.target.checked)S.fsel.add(e.target.dataset.fd);else S.fsel.delete(e.target.dataset.fd);render()}
  if(e.target.dataset.sel==='bccl'){S.bccl=e.target.value?+e.target.value:null;render()}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&S.mode==='adminLogin'&&e.target.tagName==='INPUT')A.admsubmit()});
