@@ -543,6 +543,78 @@ grant execute on function public.jours_a_facturer() to authenticated;
 revoke all on function public.facturer_jours(bigint, date[], text, text) from public, anon;
 grant execute on function public.facturer_jours(bigint, date[], text, text) to authenticated;
 
+-- ---------- 4c. Transports camion liés au chantier, journées non facturées ----------
+-- Transports camion liés au chantier + journées « non facturées » + suppressions bureau (déc. 2026)
+alter table public.bons_camions add column if not exists chantier_id bigint references public.chantiers on delete set null;
+create index if not exists bons_camions_chantier_idx on public.bons_camions(chantier_id);
+alter table public.factures add column if not exists type text not null default 'facture';
+do $$ begin
+  alter table public.factures add constraint factures_type_chk check (type in ('facture','non'));
+exception when duplicate_object then null; end $$;
+
+-- Journées restant à facturer : pointages clôturés OU transports camion, par chantier et par date
+drop function if exists public.jours_a_facturer();
+create or replace function public.jours_a_facturer()
+returns table (chantier_id bigint, jours bigint, minutes bigint, transports bigint)
+language sql stable security invoker set search_path = public as $$
+  with j as (
+    select p.chantier_id, p.date, round(extract(epoch from (p.fin - p.debut)) / 60)::bigint as m, 0 as t
+      from pointages p
+     where p.type = 'chantier' and p.chantier_id is not null and p.fin is not null
+    union all
+    select b.chantier_id, b.date, 0, 1
+      from bons_camions b where b.chantier_id is not null
+  )
+  select j.chantier_id, count(distinct j.date), sum(j.m)::bigint, sum(j.t)::bigint
+    from j
+   where not exists (select 1 from factures_jours f where f.chantier_id = j.chantier_id and f.date = j.date)
+   group by 1
+$$;
+
+drop function if exists public.facturer_jours(bigint, date[], text, text);
+create or replace function public.facturer_jours(p_chantier bigint, p_dates date[], p_ref text, p_note text, p_type text default 'facture')
+returns bigint language plpgsql security definer set search_path = public as $$
+declare fid bigint;
+begin
+  if not public.is_admin() then raise exception 'non_autorise'; end if;
+  if p_dates is null or array_length(p_dates, 1) is null then raise exception 'aucune_journee'; end if;
+  if p_type not in ('facture','non') then raise exception 'type_invalide'; end if;
+  if exists (select 1 from factures_jours where chantier_id = p_chantier and date = any(p_dates)) then
+    raise exception 'deja_facture';
+  end if;
+  insert into factures (chantier_id, ref, note, created_by, type)
+    values (p_chantier, coalesce(p_ref, ''), coalesce(p_note, ''), auth.jwt() ->> 'email', p_type) returning id into fid;
+  insert into factures_jours (chantier_id, date, facture_id)
+    select p_chantier, d, fid from unnest(p_dates) as d;
+  -- les bons camions de ces journées passent en « facturé » (le chauffeur ne peut plus les corriger)
+  if p_type = 'facture' then
+    update bons_camions set facture = true where chantier_id = p_chantier and date = any(p_dates);
+  end if;
+  return fid;
+end $$;
+
+create or replace function public.annuler_facture(p_id bigint)
+returns void language plpgsql security definer set search_path = public as $$
+declare f factures;
+begin
+  if not public.is_admin() then raise exception 'non_autorise'; end if;
+  select * into f from factures where id = p_id;
+  if not found then return; end if;
+  if f.type = 'facture' then
+    update bons_camions b set facture = false
+     where b.chantier_id = f.chantier_id
+       and b.date in (select date from factures_jours where facture_id = p_id);
+  end if;
+  delete from factures where id = p_id;
+end $$;
+
+revoke all on function public.jours_a_facturer() from public, anon;
+grant execute on function public.jours_a_facturer() to authenticated;
+revoke all on function public.facturer_jours(bigint, date[], text, text, text) from public, anon;
+grant execute on function public.facturer_jours(bigint, date[], text, text, text) to authenticated;
+revoke all on function public.annuler_facture(bigint) from public, anon;
+grant execute on function public.annuler_facture(bigint) to authenticated;
+
 -- ---------- 5. Stockage des photos, bons et signatures ----------
 insert into storage.buckets (id, name, public)
   values ('fichiers', 'fichiers', false)

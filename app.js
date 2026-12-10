@@ -378,6 +378,7 @@ function wChantier(){
   <button class="tile" data-a="note" data-c="${c.id}"><span class="ib">${ic('note')}</span>Note</button>
  </div>
  <div class="sect">Bons de livraison / d'enlèvement aujourd'hui</div><div class="card">${bd.length?bd.map(b=>`<div class="jr" style="align-items:center">${ic('receipt')}<div>${bonLine(b)}</div></div>`).join(''):'<div class="empty" style="padding:6px 0">Aucun bon photographié aujourd\'hui.</div>'}<button class="btn sm ghost mt8" data-a="bon" data-c="${c.id}">${ic('camera','sm')} Photographier un bon</button></div>
+ ${canBC(o)?`<button class="btn big mt12" style="background:var(--clair);color:var(--sapin)" data-a="bcnew" data-c="${c.id}">${ic('tipper')} Ajouter un transport camion à ce chantier</button>`:''}
  <div class="sect">Photos & notes</div><div class="card">${ms.length?ms.map(mediaRow).join(''):'<div class="empty">Rien pour le moment.</div>'}</div>
  <p class="hint">À la fin de ta journée, clôture simplement ton pointage. C'est le bureau qui clôture le chantier.</p>
  <div style="height:10px"></div></div>`;
@@ -399,7 +400,7 @@ function wBC(){
  <div class="sect">Mes derniers bons</div>
  ${mine.length?mine.slice(0,40).map(b=>{const c=cli(b.client);return `<button class="card bccard" data-a="bcopen" data-id="${b.id}"><div class="flex" style="justify-content:space-between;width:100%"><b class="disp">${esc(c?c.nom:'—')}</b><span class="pill ${SENS[b.sens].p}">${SENS[b.sens].l}</span></div>
   <div class="muted" style="font-size:14px">${esc(b.matiere)} · <b style="color:var(--ink)">${qteTxt(b)}</b></div>
-  <div class="m">${b.num} · ${dayShort(b.date)} à ${b.heure}${b.sign?' · signé':''}${b.photoPaths.length?' · '+b.photoPaths.length+' photo(s)':''}${b.modif?' · corrigé':''}</div></button>`}).join(''):'<div class="card empty">Aucun bon pour le moment.</div>'}
+  <div class="m">${b.num} · ${dayShort(b.date)} à ${b.heure}${b.chantier?' · '+esc(chan(b.chantier)?.nom||'chantier'):''}${b.sign?' · signé':''}${b.photoPaths.length?' · '+b.photoPaths.length+' photo(s)':''}${b.modif?' · corrigé':''}</div></button>`}).join(''):'<div class="card empty">Aucun bon pour le moment.</div>'}
  <div style="height:10px"></div></div>`;
 }
 function wBCForm(){
@@ -410,6 +411,8 @@ function wBCForm(){
   <div class="flex" style="flex-wrap:nowrap"><select class="in${er('client')}" data-bc="client"><option value="">— Choisir un client —</option>${D.clients.slice().sort((a,b)=>a.nom.localeCompare(b.nom)).map(x=>`<option value="${x.id}" ${+d.client===x.id?'selected':''}>${esc(x.nom)}</option>`).join('')}</select>
   <button class="btn ghost" style="flex:none" data-a="clform" data-from="bc" title="Nouveau client">${ic('plus','sm')}</button></div>
   ${c?`<div class="clinfo">${ic('pin','sm')}<span>${esc(c.adresse||'Adresse non renseignée')}${c.tel?`<br><a href="tel:${esc(c.tel.replace(/\s/g,''))}">${esc(c.tel)}</a>`:''}</span></div>`:`<button class="lnk" data-a="clform" data-from="bc">+ Créer un nouveau client</button>`}
+  <label class="f">Chantier <span style="text-transform:none;letter-spacing:0;font-weight:500">(pour facturer le transport)</span></label>
+  <select class="in" data-bc="chantier"><option value="">— Pas lié à un chantier —</option>${D.chantiers.filter(x=>x.statut==='ec'||x.id===+d.chantier).sort((a,b)=>a.nom.localeCompare(b.nom)).map(x=>`<option value="${x.id}" ${+d.chantier===x.id?'selected':''}>${esc(x.nom)}${x.client?' · '+esc(x.client):''}</option>`).join('')}</select>
   <div class="row2"><div><label class="f">Date</label><input class="in" type="date" data-bc="date" value="${d.date}"></div>
   <div><label class="f">Camion</label>${CAMIONS.length>1?`<select class="in" data-bc="camion">${CAMIONS.map(x=>`<option ${d.camion===x?'selected':''}>${x}</option>`).join('')}</select>`:`<div class="ro">${ic('truck','sm')} ${CAMIONS[0]}</div>`}</div></div>
   <label class="f">Chauffeur</label><div class="ro"><span class="av" style="width:24px;height:24px;font-size:10px">${initials(drv)}</span> ${esc(fullName(drv))}</div>
@@ -437,6 +440,7 @@ function bcDetail(b,admin){
  const c=cli(b.client), o=ouv(b.chauffeur);
  return `<dl class="kv"><dt>N° de bon</dt><dd><b>${b.num}</b></dd><dt>Date</dt><dd>${fmtDate(b.date)} à ${b.heure}</dd>
  <dt>Client</dt><dd><b>${esc(c?c.nom:'—')}</b>${c&&c.adresse?'<br>'+esc(c.adresse):''}${c&&c.tel?`<br><a href="tel:${esc(c.tel.replace(/\s/g,''))}">${esc(c.tel)}</a>`:''}</dd>
+ <dt>Chantier</dt><dd>${b.chantier?esc(chan(b.chantier)?.nom||'Chantier clôturé'):'<span class="muted">Pas lié à un chantier</span>'}</dd>
  <dt>Type</dt><dd><span class="pill ${SENS[b.sens].p}">${SENS[b.sens].l}</span></dd>
  <dt>Matière</dt><dd>${esc(b.matiere)}</dd><dt>Poids</dt><dd><b>${qteTxt(b)}</b></dd>
  <dt>Chauffeur</dt><dd>${esc(o?fullName(o):'—')}</dd><dt>Camion</dt><dd>${esc(b.camion)}</dd>
@@ -476,8 +480,8 @@ function aBons(){
  <div class="flex" style="margin-bottom:14px"><div class="tabs">${t('tf','À facturer')}${t('fa','Facturés')}${t('all','Tous')}</div>
  <select class="in" style="width:auto;min-width:220px" data-sel="bccl"><option value="">Tous les clients</option>${D.clients.slice().sort((a,b)=>a.nom.localeCompare(b.nom)).map(c=>`<option value="${c.id}" ${cf===c.id?'selected':''}>${esc(c.nom)}</option>`).join('')}</select>
  ${cf&&tf?`<button class="btn sm prim" data-a="bcfactall">${ic('check','sm')} Marquer les ${tf} bon(s) de ce client comme facturés</button>`:''}</div>
- <div class="tw"><table class="t"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Type</th><th>Matière</th><th class="num">Poids</th><th>Chauffeur</th><th>Signé</th><th class="num">Photos</th><th>Facturation</th></tr></thead><tbody>
- ${list.map(b=>{const c=cli(b.client),o=ouv(b.chauffeur);return `<tr class="cl" data-a="abc" data-id="${b.id}"><td style="white-space:nowrap"><b>${b.num}</b>${b.modif?' <span class="pill p-warn" title="Corrigé par le chauffeur">corrigé</span>':''}</td><td>${fmtDate(b.date)}</td><td>${esc(c?c.nom:'—')}</td><td><span class="pill ${SENS[b.sens].p}">${SENS[b.sens].l}</span></td><td>${esc(b.matiere)}</td><td class="num" style="white-space:nowrap"><b>${qteTxt(b)}</b></td><td>${esc(o?o.prenom:'')}</td><td>${b.sign?'<span class="pill p-live">Oui</span>':'<span class="muted">Non</span>'}</td><td class="num">${b.photoPaths.length||'<span class="muted">—</span>'}</td><td>${b.facture?'<span class="pill p-fa">Facturé</span>':'<span class="pill p-tf">À facturer</span>'}</td></tr>`}).join('')||'<tr><td colspan="10" class="empty">Aucun bon.</td></tr>'}
+ <div class="tw"><table class="t"><thead><tr><th>N°</th><th>Date</th><th>Client</th><th>Chantier</th><th>Type</th><th>Matière</th><th class="num">Poids</th><th>Chauffeur</th><th>Signé</th><th class="num">Photos</th><th>Facturation</th></tr></thead><tbody>
+ ${list.map(b=>{const c=cli(b.client),o=ouv(b.chauffeur);return `<tr class="cl" data-a="abc" data-id="${b.id}"><td style="white-space:nowrap"><b>${b.num}</b>${b.modif?' <span class="pill p-warn" title="Corrigé par le chauffeur">corrigé</span>':''}</td><td>${fmtDate(b.date)}</td><td>${esc(c?c.nom:'—')}</td><td>${b.chantier?esc(chan(b.chantier)?.nom||'—'):'<span class="muted">—</span>'}</td><td><span class="pill ${SENS[b.sens].p}">${SENS[b.sens].l}</span></td><td>${esc(b.matiere)}</td><td class="num" style="white-space:nowrap"><b>${qteTxt(b)}</b></td><td>${esc(o?o.prenom:'')}</td><td>${b.sign?'<span class="pill p-live">Oui</span>':'<span class="muted">Non</span>'}</td><td class="num">${b.photoPaths.length||'<span class="muted">—</span>'}</td><td>${b.facture?'<span class="pill p-fa">Facturé</span>':'<span class="pill p-tf">À facturer</span>'}</td></tr>`}).join('')||'<tr><td colspan="11" class="empty">Aucun bon.</td></tr>'}
  </tbody></table></div>
  <h2 class="disp" style="font-size:18px;margin:26px 0 10px">Clients</h2>
  <div class="tw"><table class="t"><thead><tr><th>Nom</th><th>Adresse</th><th>Téléphone</th><th class="num">Bons</th><th class="num">À facturer</th><th></th></tr></thead><tbody>
@@ -585,7 +589,7 @@ function aChantier(){
  const ld='<div class="empty">Chargement…</div>';
  return `<button class="back" data-a="av" data-v="chantiers">${ic('left','sm')} Tous les chantiers</button>
  <div class="mhead"><div><h1>${esc(c.nom)}</h1><div class="sub" style="text-transform:none">${esc(c.client)}</div></div>
- <div class="r">${socPill(c)}<span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span><button class="btn prim" data-a="fopen" data-c="${c.id}">${ic('receipt','sm')} Facturation${billOf(c.id)?` (${billOf(c.id).jours} j.)`:''}</button><button class="btn ghost" data-a="chform" data-c="${c.id}">${ic('edit','sm')} Modifier</button></div></div>
+ <div class="r">${socPill(c)}<span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span><button class="btn prim" data-a="fopen" data-c="${c.id}">${ic('receipt','sm')} Facturation${billOf(c.id)?` (${billOf(c.id).jours} j.)`:''}</button><button class="btn ghost" data-a="chform" data-c="${c.id}">${ic('edit','sm')} Modifier</button><button class="btn ghost" style="color:var(--red)" data-a="chdel" data-c="${c.id}">${ic('x','sm')} Supprimer</button></div></div>
  <div class="det"><div class="panel"><h2>Informations</h2><dl class="kv">
  <dt>Adresse</dt><dd>${esc([c.adresse,c.ville].filter(Boolean).join(', '))||'—'} ${c.adresse||c.ville?`<a target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}">carte</a>`:''}${c.lat==null&&(c.adresse||c.ville)?'<br><span class="pill p-warn">Adresse non trouvée sur la carte : pas de contrôle de position</span>':''}</dd><dt>Dates prévues</dt><dd>${fmtDate(c.debut)} → ${fmtDate(c.fin)}</dd>
  <dt>Ouvriers passés</dt><dd>${!all?'…':esc([...new Set(ps.map(p=>ouv(p.ouvrier)?.prenom).filter(Boolean))].join(', ')||'—')}</dd>
@@ -673,6 +677,7 @@ function pdetModal(o,d){
   return `<li><span class="tm">${ABS.includes(p.type)?'Journée':p.debut+' – '+(p.fin||'en cours')}</span><span class="tx"><span class="pill ${TYPES[p.type].p}">${TYPES[p.type].l}</span> ${p.type==='chantier'?'<b>'+esc(label(p))+'</b>':''}${socPill(p)}
   ${f.auto?'<span class="pill p-warn">clôturé auto à '+p.fin+'</span>':''}${f.nf&&!f.auto?'<span class="pill p-warn">travail non renseigné</span>':''}${f.hz?'<span class="pill p-red">'+fmtEcart(p.ecart)+' du chantier</span>':''}
   ${p.note?`<small>${p.type==='chantier'?'<b>Fait :</b> ':''}« ${esc(p.note)} »</small>`:''}${(p.bons||[]).map(b=>`<small>${ic('receipt','sm')} ${b.img?`<a href="${b.img}" target="_blank" rel="noopener">${esc(b.nom||'Bon')}</a>`:esc(b.nom)}</small>`).join('')}
+  ${!ABS.includes(p.type)?`<small><button class="lnk" style="color:var(--red);font-size:12px;padding:0" data-a="pdel" data-id="${p.id}" data-o="${o}" data-d="${d}">${ic('x','sm')} Supprimer ce pointage</button></small>`:''}
   ${p.lat!=null?`<small>${ic('pin','sm')} <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${p.lat},${p.lng}">position au début</a>${p.finLat!=null?` · <a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${p.finLat},${p.finLng}">à la fin</a>`:''}${p.ecart!=null&&!f.hz&&p.type==='chantier'?` · conforme (${p.ecart} m)`:''}</small>`:(!ABS.includes(p.type)?'<small class="muted">pas de position (GPS refusé)</small>':'')}</span><span class="du">${fmtDur(dur(p))}</span></li>`}).join('')||'<li class="empty">Aucun pointage.</li>'}</ul>
   <div class="total"><span>Total du jour</span><span>${fmtDur(dayTotal(o,d))}</span></div>
   ${ab&&ps.length>1?'<div class="note-info">Une absence est déclarée ce jour-là : la journée compte 8h00 au total, même si l\'ouvrier a pointé des heures.</div>':''}
@@ -735,60 +740,66 @@ function exportModal(kind='jour'){
 }
 
 /* ======== FACTURATION (par journées de chantier) ======== */
-const billOf=cid=>{const r=S.bill&&S.bill.jours.find(x=>x.chantier_id===cid);return r&&Number(r.jours)>0?{jours:Number(r.jours),minutes:Number(r.minutes)}:null};
+const billOf=cid=>{const r=S.bill&&S.bill.jours.find(x=>x.chantier_id===cid);return r&&Number(r.jours)>0?{jours:Number(r.jours),minutes:Number(r.minutes),tr:Number(r.transports||0)}:null};
 const billDays=()=>S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.jours),0):0;
 const billCount=()=>S.bill?S.bill.jours.filter(r=>Number(r.jours)>0).length:0;
+const fCan=x=>!x.inv&&!x.open&&(x.min>0||x.tr.length>0);
+const trTxt=b=>`${SENS[b.sens].l} · ${esc(b.matiere)} · ${qteTxt(b)}`;
 function aFact(){
  const f=S.ffilter||'tf';
  const list=D.chantiers.filter(c=>f==='all'||billOf(c.id));
  const groups={};list.forEach(c=>{const k=(c.client||'Sans client').trim();(groups[k]=groups[k]||[]).push(c)});
- const lastF=cid=>S.bill&&S.bill.factures.find(x=>x.chantier_id===cid);
+ const lastF=cid=>S.bill&&S.bill.factures.find(x=>x.chantier_id===cid&&x.type!=='non');
  const keys=Object.keys(groups).sort((a,b)=>a.localeCompare(b));
- return `<div class="mhead"><div><h1>Facturation</h1><div class="sub" style="text-transform:none">Tous les pointages de chaque chantier, classés par client. Cochez les journées à facturer.</div></div></div>
- <div class="kpis"><div class="kpi ${billDays()?'w':''}"><div class="v">${billDays()}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${billCount()}</div><div class="l">Chantiers concernés</div></div><div class="kpi"><div class="v">${fmtDur(S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.minutes),0):0)}</div><div class="l">Heures à facturer</div></div></div>
+ return `<div class="mhead"><div><h1>Facturation</h1><div class="sub" style="text-transform:none">Tous les pointages et transports camion de chaque chantier, classés par client. Cochez les journées à facturer.</div></div></div>
+ <div class="kpis"><div class="kpi ${billDays()?'w':''}"><div class="v">${billDays()}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${billCount()}</div><div class="l">Chantiers concernés</div></div><div class="kpi"><div class="v">${fmtDur(S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.minutes),0):0)}</div><div class="l">Heures à facturer</div></div><div class="kpi"><div class="v">${S.bill?S.bill.jours.reduce((s,r)=>s+Number(r.transports||0),0):0}</div><div class="l">Transports camion à facturer</div></div></div>
  <div class="tabs" style="margin:6px 0 14px"><button data-a="ffilter" data-v="tf" class="${f==='tf'?'on':''}">À facturer</button><button data-a="ffilter" data-v="all" class="${f==='all'?'on':''}">Tous les chantiers</button></div>
  ${!S.bill?'<div class="empty">Chargement…</div>':keys.length?keys.map(k=>`<div class="panel" style="margin-bottom:14px"><h2>${ic('users','sm')} ${esc(k)}</h2>
-  <div class="tw" style="box-shadow:none;border:0"><table class="t"><thead><tr><th>Chantier</th><th>Commune</th><th>Statut</th><th class="num">Journées à facturer</th><th class="num">Heures à facturer</th><th>Dernière facture</th></tr></thead><tbody>
-  ${groups[k].sort((a,b)=>a.nom.localeCompare(b.nom)).map(c=>{const b=billOf(c.id),lf=lastF(c.id);return `<tr class="cl" data-a="fopen" data-c="${c.id}"><td><b>${esc(c.nom)}</b>${socPill(c)}</td><td>${esc(c.ville)}</td><td><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></td><td class="num">${b?`<span class="pill p-tf">${b.jours}</span>`:'<span class="muted">—</span>'}</td><td class="num"><b>${b?fmtDur(b.minutes):'—'}</b></td><td>${lf?`${esc(lf.ref||'sans réf.')} · ${fmtDate(lf.created_at.slice(0,10))}`:'<span class="muted">—</span>'}</td></tr>`}).join('')}
+  <div class="tw" style="box-shadow:none;border:0"><table class="t"><thead><tr><th>Chantier</th><th>Commune</th><th>Statut</th><th class="num">Journées à facturer</th><th class="num">Heures à facturer</th><th class="num">Transports</th><th>Dernière facture</th></tr></thead><tbody>
+  ${groups[k].sort((a,b)=>a.nom.localeCompare(b.nom)).map(c=>{const b=billOf(c.id),lf=lastF(c.id);return `<tr class="cl" data-a="fopen" data-c="${c.id}"><td><b>${esc(c.nom)}</b>${socPill(c)}</td><td>${esc(c.ville)}</td><td><span class="pill ${STATUTS[c.statut].p}">${STATUTS[c.statut].l}</span></td><td class="num">${b?`<span class="pill p-tf">${b.jours}</span>`:'<span class="muted">—</span>'}</td><td class="num"><b>${b?fmtDur(b.minutes):'—'}</b></td><td class="num">${b&&b.tr?b.tr:'<span class="muted">—</span>'}</td><td>${lf?`${esc(lf.ref||'sans réf.')} · ${fmtDate(lf.created_at.slice(0,10))}`:'<span class="muted">—</span>'}</td></tr>`}).join('')}
   </tbody></table></div></div>`).join(''):`<div class="panel empty">${f==='tf'?'Rien à facturer pour le moment.':'Aucun chantier.'}</div>`}`;
 }
 function fDays(){
  const d=S.fdet;if(!d)return [];
- const inv={};d.jours.forEach(j=>inv[j.date]=d.factures.find(f=>f.id===j.facture_id)||{ref:'',created_at:''});
- const byD={};
- d.pointages.forEach(p=>{const x=byD[p.date]=byD[p.date]||{date:p.date,ouv:{},min:0,notes:[],open:false,bons:[]};
+ const inv={};d.jours.forEach(j=>inv[j.date]=d.factures.find(f=>f.id===j.facture_id)||{ref:'',created_at:'',type:'facture'});
+ const byD={},get=dt=>byD[dt]=byD[dt]||{date:dt,ouv:{},min:0,notes:[],open:false,bons:[],tr:[],pids:[]};
+ d.pointages.forEach(p=>{const x=get(p.date);x.pids.push(p.id);
   if(!p.fin)x.open=true;const m=p.fin?dur(p):0;x.min+=m;x.ouv[p.ouvrier]=(x.ouv[p.ouvrier]||0)+m;if(p.note)x.notes.push({o:p.ouvrier,t:p.note});(p.bons||[]).forEach(b=>x.bons.push({img:b.img,l:b.nom||'Bon'}))});
- d.bons.forEach(b=>{const x=byD[b.date]=byD[b.date]||{date:b.date,ouv:{},min:0,notes:[],open:false,bons:[]};x.bons.push({img:b.img,l:b.cat+(b.texte?' · '+b.texte:'')})});
+ d.bons.forEach(b=>get(b.date).bons.push({img:b.img,l:b.cat+(b.texte?' · '+b.texte:'')}));
+ (d.bc||[]).forEach(b=>get(b.date).tr.push(b));
  return Object.values(byD).sort((a,b)=>b.date.localeCompare(a.date)).map(x=>({...x,inv:inv[x.date]||null}));
 }
 function aFactCh(){
  const c=chan(S.fch);if(!c){S.av='fact';return aFact()}
  const days=fDays(), sel=S.fsel||new Set();
- const todo=days.filter(x=>!x.inv&&!x.open&&x.min>0), done=days.filter(x=>x.inv);
- const selMin=days.filter(x=>sel.has(x.date)).reduce((s,x)=>s+x.min,0);
- const rows=days.map(x=>{const can=!x.inv&&!x.open&&x.min>0;
-  return `<tr class="${x.inv?'fdone':''}"><td style="width:34px">${can?`<input type="checkbox" class="fchk" data-fd="${x.date}" ${sel.has(x.date)?'checked':''}>`:x.inv?ic('check','sm'):''}</td>
+ const todo=days.filter(fCan), done=days.filter(x=>x.inv&&x.inv.type!=='non'), non=days.filter(x=>x.inv&&x.inv.type==='non');
+ const selMin=days.filter(x=>sel.has(x.date)).reduce((s,x)=>s+x.min,0), selTr=days.filter(x=>sel.has(x.date)).reduce((s,x)=>s+x.tr.length,0);
+ const rows=days.map(x=>{const can=fCan(x);
+  return `<tr class="${x.inv?'fdone':''}"><td style="width:34px">${can?`<input type="checkbox" class="fchk" data-fd="${x.date}" ${sel.has(x.date)?'checked':''}>`:x.inv?ic(x.inv.type==='non'?'x':'check','sm'):''}</td>
   <td style="white-space:nowrap"><b style="text-transform:capitalize">${dayShort(x.date)}</b><br><span class="muted" style="font-size:12px">${fmtDate(x.date)}</span></td>
-  <td>${Object.entries(x.ouv).map(([o,m])=>`<div style="white-space:nowrap">${esc(ouv(+o)?.prenom||'?')} <span class="muted">${fmtDur(m)}</span></div>`).join('')}</td>
-  <td class="num"><b>${fmtDur(x.min)}</b></td>
-  <td style="min-width:220px;font-size:13px">${x.notes.map(n=>`<div>« ${esc(n.t)} » <span class="muted">— ${esc(ouv(n.o)?.prenom||'')}</span></div>`).join('')||'<span class="muted">—</span>'}</td>
+  <td>${Object.entries(x.ouv).map(([o,m])=>`<div style="white-space:nowrap">${esc(ouv(+o)?.prenom||'?')} <span class="muted">${fmtDur(m)}</span></div>`).join('')||'<span class="muted">—</span>'}</td>
+  <td class="num"><b>${x.min?fmtDur(x.min):'—'}</b></td>
+  <td style="min-width:200px;font-size:13px">${x.notes.map(n=>`<div>« ${esc(n.t)} » <span class="muted">— ${esc(ouv(n.o)?.prenom||'')}</span></div>`).join('')||'<span class="muted">—</span>'}</td>
+  <td style="font-size:13px;min-width:170px">${x.tr.map(b=>`<div><button class="lnk" style="padding:0;text-align:left" data-a="fbc" data-id="${b.id}">${ic('tipper','sm')} <b>${b.num}</b></button><br><span class="muted">${trTxt(b)} · ${esc(ouv(b.chauffeur)?.prenom||'')}</span></div>`).join('')||'<span class="muted">—</span>'}</td>
   <td style="font-size:13px">${x.bons.map(b=>b.img?`<div><a href="${b.img}" target="_blank" rel="noopener">${ic('receipt','sm')} ${esc(b.l)}</a></div>`:`<div>${ic('receipt','sm')} ${esc(b.l)}</div>`).join('')||'<span class="muted">—</span>'}</td>
-  <td>${x.inv?`<span class="pill p-fa">Facturée${x.inv.ref?' · '+esc(x.inv.ref):''}</span><div class="muted" style="font-size:11px;margin-top:2px">le ${fmtDate((x.inv.created_at||'').slice(0,10))}</div>`:x.open?'<span class="pill p-live">Pointage en cours</span>':x.min>0?'<span class="pill p-tf">À facturer</span>':'<span class="muted">—</span>'}</td></tr>`}).join('');
+  <td>${x.inv?(x.inv.type==='non'?`<span class="pill p-fa">Non facturée${x.inv.ref?' · '+esc(x.inv.ref):''}</span>`:`<span class="pill p-fa">Facturée${x.inv.ref?' · '+esc(x.inv.ref):''}</span>`)+`<div class="muted" style="font-size:11px;margin-top:2px">le ${fmtDate((x.inv.created_at||'').slice(0,10))}</div>`:x.open?'<span class="pill p-live">Pointage en cours</span>':can?`<span class="pill p-tf">À facturer</span><div><button class="lnk" style="font-size:12px;padding:4px 0 0;color:var(--red)" data-a="fnon" data-fd="${x.date}">Ne pas facturer / supprimer</button></div>`:'<span class="muted">—</span>'}</td></tr>`}).join('');
  return `<button class="back" data-a="av" data-v="fact">${ic('left','sm')} Facturation</button>
  <div class="mhead"><div><h1>${esc(c.nom)}</h1><div class="sub" style="text-transform:none">${esc(c.client||'Sans client')}${c.ville?' · '+esc(c.ville):''}</div></div>
  <div class="r"><span class="pill ${STATUTS[c.statut].p}" style="font-size:14px;padding:7px 12px">${STATUTS[c.statut].l}</span>${c.statut==='ec'?`<button class="btn ghost" data-a="chclose" data-c="${c.id}">${ic('check','sm')} Clôturer le chantier</button>`:`<button class="btn ghost" data-a="chreopen" data-c="${c.id}">Rouvrir le chantier</button>`}<button class="btn ghost" data-a="ach" data-c="${c.id}">Fiche chantier</button></div></div>
  ${!S.fdet?'<div class="empty">Chargement des pointages…</div>':`
- <div class="kpis"><div class="kpi ${todo.length?'w':''}"><div class="v">${todo.length}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${fmtDur(todo.reduce((s,x)=>s+x.min,0))}</div><div class="l">Heures à facturer</div></div><div class="kpi"><div class="v">${done.length}</div><div class="l">Journées déjà facturées</div></div></div>
- <div class="fbar"><div><b>${sel.size}</b> journée(s) cochée(s) · <b>${fmtDur(selMin)}</b></div>
- <div class="flex"><button class="btn sm ghost" data-a="fselall" ${todo.length?'':'disabled'}>Tout cocher</button><button class="btn sm ghost" data-a="fselnone" ${sel.size?'':'disabled'}>Tout décocher</button><button class="btn sm ghost" data-a="fexp">${ic('dl','sm')} Exporter</button><button class="btn prim" data-a="ffacturer" ${sel.size?'':'disabled'}>${ic('check','sm')} Marquer comme facturées</button></div></div>
- <div class="tw"><table class="t ftab"><thead><tr><th></th><th>Journée</th><th>Ouvriers</th><th class="num">Heures</th><th>Travail effectué</th><th>Bons</th><th>État</th></tr></thead><tbody>${rows||'<tr><td colspan="7" class="empty">Aucun pointage sur ce chantier.</td></tr>'}</tbody></table></div>
- <p class="muted" style="font-size:12px">Une journée déjà facturée est verrouillée : elle ne peut plus être cochée ni facturée une deuxième fois. Une journée avec un pointage encore en cours ne peut pas être facturée.</p>
- ${S.fdet.factures.length?`<div class="panel mt16"><h2>${ic('receipt','sm')} Factures enregistrées</h2>${S.fdet.factures.map(f=>{const n=S.fdet.jours.filter(j=>j.facture_id===f.id);return `<div class="who-row"><span class="av" style="background:var(--clair-2)">${ic('receipt','sm')}</span><span class="n" style="flex:1"><b>${esc(f.ref||'Sans référence')}</b> <span class="muted">· ${n.length} journée(s) · le ${fmtDate(f.created_at.slice(0,10))}${f.created_by?' par '+esc(f.created_by):''}</span>${f.note?`<br><span class="muted" style="font-size:12px">${esc(f.note)}</span>`:''}</span><button class="btn sm ghost" data-a="fannul" data-id="${f.id}">Annuler</button></div>`}).join('')}</div>`:''}`}`;
+ <div class="kpis"><div class="kpi ${todo.length?'w':''}"><div class="v">${todo.length}</div><div class="l">Journées à facturer</div></div><div class="kpi"><div class="v">${fmtDur(todo.reduce((s,x)=>s+x.min,0))}</div><div class="l">Heures à facturer</div></div><div class="kpi"><div class="v">${todo.reduce((s,x)=>s+x.tr.length,0)}</div><div class="l">Transports camion à facturer</div></div><div class="kpi"><div class="v">${done.length}${non.length?` <span style="font-size:15px" class="muted">+ ${non.length} non fact.</span>`:''}</div><div class="l">Journées déjà facturées</div></div></div>
+ <div class="fbar"><div><b>${sel.size}</b> journée(s) cochée(s) · <b>${fmtDur(selMin)}</b>${selTr?` · <b>${selTr}</b> transport(s)`:''}</div>
+ <div class="flex"><button class="btn sm ghost" data-a="fselall" ${todo.length?'':'disabled'}>Tout cocher</button><button class="btn sm ghost" data-a="fselnone" ${sel.size?'':'disabled'}>Tout décocher</button><button class="btn sm ghost" data-a="fexp">${ic('dl','sm')} Exporter</button><button class="btn sm ghost" data-a="fnon" ${sel.size?'':'disabled'}>Ne pas facturer</button><button class="btn prim" data-a="ffacturer" ${sel.size?'':'disabled'}>${ic('check','sm')} Marquer comme facturées</button></div></div>
+ <div class="tw"><table class="t ftab"><thead><tr><th></th><th>Journée</th><th>Ouvriers</th><th class="num">Heures</th><th>Travail effectué</th><th>Transports camion</th><th>Bons</th><th>État</th></tr></thead><tbody>${rows||'<tr><td colspan="8" class="empty">Aucun pointage ni transport sur ce chantier.</td></tr>'}</tbody></table></div>
+ <p class="muted" style="font-size:12px">Une journée facturée (ou marquée « non facturée ») est verrouillée : impossible de la facturer une deuxième fois. Une journée avec un pointage encore en cours ne peut pas être facturée.</p>
+ ${S.fdet.factures.length?`<div class="panel mt16"><h2>${ic('receipt','sm')} Historique</h2>${S.fdet.factures.map(f=>{const n=S.fdet.jours.filter(j=>j.facture_id===f.id);const isNon=f.type==='non';return `<div class="who-row"><span class="av" style="background:var(--clair-2)">${ic(isNon?'x':'receipt','sm')}</span><span class="n" style="flex:1"><b>${isNon?'Non facturé':'Facture'} · ${esc(f.ref||'sans référence')}</b> <span class="muted">· ${n.length} journée(s) · le ${fmtDate(f.created_at.slice(0,10))}${f.created_by?' par '+esc(f.created_by):''}</span>${f.note?`<br><span class="muted" style="font-size:12px">${esc(f.note)}</span>`:''}</span><button class="btn sm ghost" data-a="fannul" data-id="${f.id}" data-non="${isNon?1:''}">${isNon?'Remettre à facturer':'Annuler'}</button></div>`}).join('')}</div>`:''}`}`;
 }
 function fCSV(dates){
  const q=s=>'"'+String(s||'').replace(/"/g,'""')+'"';const c=chan(S.fch);
- const L=['Client;Chantier;Date;Ouvrier;Heures (décimal);Heures;Travail effectué'];
- fDays().filter(x=>dates.includes(x.date)).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>Object.entries(x.ouv).forEach(([o,m])=>L.push([q(c.client),q(c.nom),fmtDate(x.date),q(fullName(ouv(+o))),fmtDec(m),fmtDur(m),q(x.notes.filter(n=>n.o===+o).map(n=>n.t).join(' / '))].join(';'))));
+ const L=['Client;Chantier;Date;Ouvrier / transport;Heures (décimal);Heures;Travail effectué / détail'];
+ fDays().filter(x=>dates.includes(x.date)).sort((a,b)=>a.date.localeCompare(b.date)).forEach(x=>{
+  Object.entries(x.ouv).forEach(([o,m])=>L.push([q(c.client),q(c.nom),fmtDate(x.date),q(fullName(ouv(+o))),fmtDec(m),fmtDur(m),q(x.notes.filter(n=>n.o===+o).map(n=>n.t).join(' / '))].join(';')));
+  x.tr.forEach(b=>L.push([q(c.client),q(c.nom),fmtDate(x.date),q('Transport camion '+b.num),'','',q(SENS[b.sens].l+' · '+b.matiere+' · '+b.qte+' kg'+(b.rem?' · '+b.rem:''))].join(';')))});
  return L.join('\n');
 }
 
@@ -919,12 +930,12 @@ const A={
  ovclose:()=>{S.modal=null;S.pending=null;render()},
 
  /* --- bons camions --- */
- bcnew:()=>{S.bcd={client:'',date:TODAY,camion:CAMIONS[0],sens:'liv',matiere:'',qte:'',rem:'',photos:[],sign:null,err:null};S.bcv='new';S.wv='bc';S.wch=null;render();scrollTop()},
+ bcnew:d=>{S.bcd={client:'',chantier:d&&d.c?String(d.c):'',date:TODAY,camion:CAMIONS[0],sens:'liv',matiere:'',qte:'',rem:'',photos:[],sign:null,err:null};bcAutoClient();S.bcv='new';S.wv='bc';S.wch=null;render();scrollTop()},
  bcopen:d=>{S.bcv=+d.id;render();scrollTop()},
  bcback:()=>{S.bcv=S.bcd&&S.bcd.editId?S.bcd.editId:null;S.bcd=null;render()},
  bcedit:d=>{const b=bcOf(+d.id);if(b.facture){toast('Bon déjà facturé : préviens le bureau');return}
   const photoMap={};b.photoPaths.forEach(p=>{const u=b.photos[b.photoPaths.indexOf(p)];if(u)photoMap[u]=p});
-  S.bcd={client:String(b.client),date:b.date,camion:b.camion,sens:b.sens,matiere:b.matiere,qte:b.qte,rem:b.rem,photos:b.photos.slice(),photoMap,sign:b.sign,signPath:b.signPath,err:null,editId:b.id};
+  S.bcd={client:String(b.client),chantier:b.chantier?String(b.chantier):'',date:b.date,camion:b.camion,sens:b.sens,matiere:b.matiere,qte:b.qte,rem:b.rem,photos:b.photos.slice(),photoMap,sign:b.sign,signPath:b.signPath,err:null,editId:b.id};
   S.bcv='new';render();scrollTop()},
  bcsens:d=>{S.bcd.sens=d.v;render()},
  bcmat:d=>{S.bcd.matiere=d.v;S.bcd.err=S.bcd.err&&S.bcd.err.filter(k=>k!=='matiere');render()},
@@ -961,12 +972,12 @@ const A={
  gotf:()=>A.av({v:'fact'}),
  ffilter:d=>{S.ffilter=d.v;render()},
  fopen:d=>{S.fch=+d.c;S.fdet=null;S.fsel=new Set();S.av='fchantier';render();window.scrollTo(0,0);run(async()=>{S.fdet=await API.billingDetail(S.fch)},{busy:'quiet'})},
- fselall:()=>{S.fsel=new Set(fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date));render()},
+ fselall:()=>{S.fsel=new Set(fDays().filter(fCan).map(x=>x.date));render()},
  fselnone:()=>{S.fsel=new Set();render()},
- fexp:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date);
+ fexp:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(fCan).map(x=>x.date);
   openModal('Exporter les journées',`<p class="muted" style="margin-top:-4px">${sel.length?'Journées cochées':'Toutes les journées à facturer'} · ${dates.length} journée(s)</p><pre class="csv" id="csvbox">${esc(fCSV(dates))}</pre>
   <div class="foot"><button class="btn ghost" data-a="copycsv">${ic('copy','sm')} Copier</button><button class="btn prim" data-a="fdl">${ic('dl','sm')} Télécharger (Excel)</button></div>`)},
- fdl:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(x=>!x.inv&&!x.open&&x.min>0).map(x=>x.date);download('facturation-'+(chan(S.fch).nom||'chantier').replace(/[^a-z0-9]+/gi,'-')+'.csv',fCSV(dates))},
+ fdl:()=>{const sel=[...(S.fsel||[])];const dates=sel.length?sel:fDays().filter(fCan).map(x=>x.date);download('facturation-'+(chan(S.fch).nom||'chantier').replace(/[^a-z0-9]+/gi,'-')+'.csv',fCSV(dates))},
  ffacturer:()=>{const sel=[...(S.fsel||[])].sort();if(!sel.length)return;const m=fDays().filter(x=>sel.includes(x.date)).reduce((s,x)=>s+x.min,0);
   openModal('Marquer comme facturées',`<p style="margin-top:-4px"><b>${sel.length} journée(s)</b> · ${fmtDur(m)} sur <b>${esc(chan(S.fch).nom)}</b> :<br><span class="muted" style="font-size:13px">${sel.map(d=>fmtDate(d)).join(', ')}</span></p>
   <label class="f">N° de facture (facultatif)</label><input class="in" id="f_ref" placeholder="ex. 2026-045">
@@ -975,8 +986,28 @@ const A={
   <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn prim" data-a="ffactok">${ic('check','sm')} Confirmer</button></div>`)},
  ffactok:()=>{const sel=[...(S.fsel||[])].sort();const ref=document.getElementById('f_ref').value.trim(),note=document.getElementById('f_note').value.trim();
   run(async()=>{await API.facturer(S.fch,sel,ref,note);S.modal=null;S.fsel=new Set();S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast(sel.length+' journée(s) marquée(s) comme facturée(s)')})},
- fannul:d=>openModal('Annuler cette facture ?',`<p>Les journées de cette facture redeviendront « à facturer ».</p><div class="foot"><button class="btn ghost" data-a="mclose">Non</button><button class="btn danger" data-a="fannulok" data-id="${d.id}">Oui, annuler</button></div>`),
+ fannul:d=>openModal(d.non?'Remettre à facturer ?':'Annuler cette facture ?',`<p>Les journées ${d.non?'':'de cette facture '}redeviendront « à facturer ».</p><div class="foot"><button class="btn ghost" data-a="mclose">Non</button><button class="btn danger" data-a="fannulok" data-id="${d.id}">Oui, annuler</button></div>`),
  fannulok:d=>run(async()=>{await API.annulerFacture(+d.id);S.modal=null;S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast('Facture annulée')}),
+ fbc:d=>{const b=(S.fdet&&S.fdet.bc||[]).find(x=>x.id===+d.id)||bcOf(+d.id);if(b)openModal('Bon camion '+b.num,bcDetail(b,true)+'<div class="foot"><button class="btn ghost" data-a="mclose">Fermer</button></div>')},
+ fnon:d=>{const dates=d.fd?[d.fd]:[...(S.fsel||[])].sort();if(!dates.length)return;const days=fDays().filter(x=>dates.includes(x.date));const np=days.reduce((s,x)=>s+x.pids.length,0),nt=days.reduce((s,x)=>s+x.tr.length,0);
+  openModal('Ne pas facturer',`<p style="margin-top:-4px"><b>${dates.length} journée(s)</b> sur <b>${esc(chan(S.fch).nom)}</b> :<br><span class="muted" style="font-size:13px">${dates.map(x=>fmtDate(x)).join(', ')}</span></p>
+  <label class="f">Raison</label><input class="in" id="fn_ref" value="Garantie">
+  <div class="note-info"><b>Ne pas facturer</b> retire ces journées de la facturation. Les heures restent dans « Heures & absences » pour les salaires. On peut revenir en arrière dans l'historique.</div>
+  <div class="foot" style="flex-wrap:wrap"><button class="btn ghost" data-a="mclose">Annuler</button>${np?`<button class="btn ghost" style="color:var(--red)" data-a="fdelask" data-dates="${dates.join(',')}">${ic('x','sm')} Supprimer les pointages</button>`:''}<button class="btn prim" data-a="fnonok" data-dates="${dates.join(',')}">${ic('check','sm')} Ne pas facturer</button></div>`)},
+ fnonok:d=>{const dates=d.dates.split(',');const ref=(document.getElementById('fn_ref').value.trim()||'Non facturé');
+  run(async()=>{await API.facturer(S.fch,dates,ref,'','non');S.modal=null;dates.forEach(x=>S.fsel&&S.fsel.delete(x));S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast(dates.length+' journée(s) retirée(s) de la facturation')})},
+ fdelask:d=>{const dates=d.dates.split(',');const days=fDays().filter(x=>dates.includes(x.date));const np=days.reduce((s,x)=>s+x.pids.length,0),nt=days.reduce((s,x)=>s+x.tr.length,0);
+  openModal('Supprimer définitivement ?',`<p>Tu vas supprimer <b>${np} pointage(s)</b> (${dates.map(x=>fmtDate(x)).join(', ')}) sur <b>${esc(chan(S.fch).nom)}</b>.</p>
+  <div class="note-info" style="background:#FBEAEA;color:#8A2A2A">Les heures disparaissent aussi de « Heures & absences » (salaires). C'est définitif.${nt?` Les ${nt} bon(s) camion de ces journées sont gardés mais détachés du chantier.`:''}</div>
+  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn danger" data-a="fdelok" data-dates="${d.dates}">Oui, supprimer</button></div>`)},
+ fdelok:d=>{const dates=d.dates.split(',');const days=fDays().filter(x=>dates.includes(x.date));const ids=days.flatMap(x=>x.pids),bids=days.flatMap(x=>x.tr.map(b=>b.id));
+  run(async()=>{await API.deletePointages(ids);await API.detachBC(bids);D.pointages=D.pointages.filter(p=>!ids.includes(p.id));D.bc.forEach(b=>{if(bids.includes(b.id))b.chantier=null});S.modal=null;dates.forEach(x=>S.fsel&&S.fsel.delete(x));S.fdet=await API.billingDetail(S.fch);S.bill=await API.billingSummary();toast(ids.length+' pointage(s) supprimé(s)')})},
+ pdel:d=>{const p=D.pointages.find(x=>x.id===+d.id);if(!p)return;openModal('Supprimer ce pointage ?',`<p><b>${esc(fullName(ouv(+d.o)))}</b> · ${fmtDate(d.d)}<br>${TYPES[p.type].l}${p.type==='chantier'?' · '+esc(label(p)):''} · ${p.debut} – ${p.fin||'en cours'}</p><div class="note-info" style="background:#FBEAEA;color:#8A2A2A">Les heures disparaissent des salaires et de la facturation. C'est définitif.</div>
+  <div class="foot"><button class="btn ghost" data-a="pdet" data-o="${d.o}" data-d="${d.d}">Annuler</button><button class="btn danger" data-a="pdelok" data-id="${d.id}" data-o="${d.o}" data-d="${d.d}">Oui, supprimer</button></div>`)},
+ pdelok:d=>run(async()=>{await API.deletePointages([+d.id]);D.pointages=D.pointages.filter(p=>p.id!==+d.id);S.bill=await API.billingSummary().catch(()=>S.bill);pdetModal(+d.o,d.d);toast('Pointage supprimé')}),
+ chdel:d=>{const c=chan(+d.c);openModal('Supprimer le chantier ?',`<p>Supprimer <b>${esc(c.nom)}</b> ?</p><div class="note-info" style="background:#FBEAEA;color:#8A2A2A">Ses photos, notes, bons du jour et son historique de facturation sont supprimés. Les heures des ouvriers restent dans « Heures & absences » (sans nom de chantier) et les bons camions restent (sans chantier). C'est définitif.<br><br>Pour simplement l'arrêter, utilise plutôt « Clôturer le chantier » dans Facturation.</div>
+  <div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn danger" data-a="chdelok" data-c="${c.id}">Oui, supprimer</button></div>`)},
+ chdelok:d=>run(async()=>{const id=+d.c;await API.deleteChantier(id);D.chantiers=D.chantiers.filter(c=>c.id!==id);D.medias=D.medias.filter(m=>m.chantier!==id);D.pointages.forEach(p=>{if(p.chantier===id)p.chantier=null});D.bc.forEach(b=>{if(b.chantier===id)b.chantier=null});S.modal=null;S.av='chantiers';S.bill=await API.billingSummary().catch(()=>S.bill);toast('Chantier supprimé')}),
  chclose:d=>openModal('Clôturer le chantier ?',`<p>Le chantier <b>${esc(chan(+d.c).nom)}</b> disparaîtra de l'app des ouvriers. Ses pointages restent ici pour la facturation.</p><div class="foot"><button class="btn ghost" data-a="mclose">Annuler</button><button class="btn dark" data-a="chstatut" data-c="${d.c}" data-v="te">${ic('check','sm')} Clôturer</button></div>`),
  chreopen:d=>A.chstatut({c:d.c,v:'ec'}),
  chstatut:d=>run(async()=>{const c=await API.setStatut(+d.c,d.v);upsertById(D.chantiers,c);S.modal=null;toast(d.v==='te'?'Chantier clôturé':'Chantier rouvert : visible à nouveau par les ouvriers')}),
@@ -1038,6 +1069,7 @@ document.addEventListener('input',e=>{
  if(e.target.dataset.in==='pnote'){const p=D.pointages.find(x=>x.id===+e.target.dataset.id);if(p){p.note=e.target.value;queueNote(p.id,p.note)}}
 });
 document.addEventListener('change',e=>{
+ if(e.target.dataset.bc==='chantier'&&S.bcd){S.bcd.chantier=e.target.value;bcAutoClient();render()}
  if(e.target.dataset.bc==='client'&&S.bcd){S.bcd.client=e.target.value;if(S.bcd.err)S.bcd.err=S.bcd.err.filter(x=>x!=='client');render()}
  if(e.target.classList.contains('fchk')){S.fsel=S.fsel||new Set();if(e.target.checked)S.fsel.add(e.target.dataset.fd);else S.fsel.delete(e.target.dataset.fd);render()}
  if(e.target.dataset.sel==='bccl'){S.bccl=e.target.value?+e.target.value:null;render()}
@@ -1094,3 +1126,5 @@ async function boot(){
 }
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 boot();
+
+function bcAutoClient(){const d=S.bcd;if(!d||d.client||!d.chantier)return;const c=chan(+d.chantier);if(!c||!c.client)return;const k=c.client.trim().toLowerCase();const m=D.clients.find(x=>x.nom.trim().toLowerCase()===k);if(m){d.client=String(m.id);if(d.err)d.err=d.err.filter(x=>x!=='client')}}

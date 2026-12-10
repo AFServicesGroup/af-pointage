@@ -30,7 +30,7 @@
     const m = r.modif_at ? new Date(r.modif_at) : null;
     return { id: r.id, num: r.num, date: r.date, heure: hm(r.heure), chauffeur: r.chauffeur, camion: r.camion, client: r.client_id, sens: r.sens,
       matiere: r.matiere, qte: String(r.poids_kg), rem: r.rem || '', signPath: r.sign_path, sign: r.sign_path ? urls[r.sign_path] || null : null,
-      photoPaths: r.photos || [], photos: (r.photos || []).map(p => urls[p]).filter(Boolean), facture: r.facture,
+      photoPaths: r.photos || [], photos: (r.photos || []).map(p => urls[p]).filter(Boolean), facture: r.facture, chantier: r.chantier_id || null,
       modif: m ? { date: localDate(m), heure: localHM(m) } : null };
   };
   const localDate = d => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Brussels' });
@@ -198,7 +198,8 @@
       const paths = [];
       for (const p of d.photos) paths.push(p.startsWith('data:') ? await upload('bons-camions', p) : (d.photoMap && d.photoMap[p]) || p);
       const row = { date: d.date, camion: d.camion, client_id: +d.client, sens: d.sens, matiere: d.matiere.trim(),
-        poids_kg: Math.round(parseFloat(String(d.qte).replace(',', '.'))), rem: (d.rem || '').trim(), sign_path: signPath, photos: paths };
+        poids_kg: Math.round(parseFloat(String(d.qte).replace(',', '.'))), rem: (d.rem || '').trim(), sign_path: signPath, photos: paths,
+        chantier_id: d.chantier ? +d.chantier : null };
       const r = d.editId ? await sb.from('bons_camions').update(row).eq('id', d.editId).select().single()
                          : await sb.from('bons_camions').insert({ ...row, chauffeur }).select().single();
       const data = mustOk(r);
@@ -211,23 +212,27 @@
 
     /* ---------- facturation ---------- */
     async billingSummary() {
-      const [j, f] = await Promise.all([sb.rpc('jours_a_facturer'), sb.from('factures').select('id,chantier_id,ref,created_at').order('created_at', { ascending: false })]);
+      const [j, f] = await Promise.all([sb.rpc('jours_a_facturer'), sb.from('factures').select('id,chantier_id,ref,type,created_at').order('created_at', { ascending: false })]);
       return { jours: mustOk(j), factures: mustOk(f) };
     },
     async billingDetail(cid) {
-      const [pts, med, fac, fj] = await Promise.all([
+      const [pts, med, fac, fj, bcs] = await Promise.all([
         all(() => sb.from('pointages').select('*, pointage_bons(*)').eq('chantier_id', cid).eq('type', 'chantier').order('date', { ascending: false }).order('debut')),
         all(() => sb.from('medias').select('*').eq('chantier_id', cid).eq('type', 'bon').order('date', { ascending: false })),
         mustOk(await sb.from('factures').select('*').eq('chantier_id', cid).order('created_at', { ascending: false })),
-        mustOk(await sb.from('factures_jours').select('*').eq('chantier_id', cid))
+        mustOk(await sb.from('factures_jours').select('*').eq('chantier_id', cid)),
+        all(() => sb.from('bons_camions').select('*').eq('chantier_id', cid).order('date', { ascending: false }))
       ]);
-      await sign([...med.map(m => m.path), ...pts.flatMap(p => (p.pointage_bons || []).map(b => b.path))]);
-      return { pointages: pts.map(mPt), bons: med.map(mMedia), factures: fac, jours: fj };
+      await sign([...med.map(m => m.path), ...pts.flatMap(p => (p.pointage_bons || []).map(b => b.path)), ...bcs.flatMap(b => b.photos || [])]);
+      return { pointages: pts.map(mPt), bons: med.map(mMedia), factures: fac, jours: fj, bc: bcs.map(mBC) };
     },
-    async facturer(cid, dates, ref, note) {
-      return mustOk(await sb.rpc('facturer_jours', { p_chantier: cid, p_dates: dates, p_ref: ref || '', p_note: note || '' }));
+    async facturer(cid, dates, ref, note, type) {
+      return mustOk(await sb.rpc('facturer_jours', { p_chantier: cid, p_dates: dates, p_ref: ref || '', p_note: note || '', p_type: type || 'facture' }));
     },
-    async annulerFacture(id) { mustOk(await sb.from('factures').delete().eq('id', id)); },
+    async annulerFacture(id) { mustOk(await sb.rpc('annuler_facture', { p_id: id })); },
+    async deletePointages(ids) { if (ids.length) mustOk(await sb.from('pointages').delete().in('id', ids)); },
+    async detachBC(ids) { if (ids.length) mustOk(await sb.from('bons_camions').update({ chantier_id: null }).in('id', ids)); },
+    async deleteChantier(id) { mustOk(await sb.from('chantiers').delete().eq('id', id)); },
     async setStatut(cid, statut) { return mChan(mustOk(await sb.from('chantiers').update({ statut }).eq('id', cid).select().single())); },
 
     /* ---------- côté bureau ---------- */
