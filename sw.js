@@ -1,10 +1,10 @@
 /* Service worker : permet d'installer l'app et de l'ouvrir même avec un réseau faible */
-const VERSION = 'af-v6';
+const VERSION = 'af-v7';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api.js', 'config.js', 'manifest.webmanifest',
   'logo.png', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
@@ -18,7 +18,7 @@ self.addEventListener('fetch', e => {
   if (url.hostname.endsWith('supabase.co') || url.hostname.includes('nominatim')) return;
   // Fichiers de l'application : réseau d'abord (mises à jour immédiates), sinon copie locale
   if (url.origin === location.origin) {
-    e.respondWith(fetch(req).then(r => {
+    e.respondWith(fetch(req.mode === 'navigate' ? req : new Request(req, { cache: 'no-cache' })).then(r => {
       if (r.ok) { const cp = r.clone(); caches.open(VERSION).then(c => c.put(req, cp)); }
       return r;
     }).catch(() => caches.match(req).then(r => r || caches.match('index.html'))));
