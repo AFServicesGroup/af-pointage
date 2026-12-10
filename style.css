@@ -342,3 +342,5 @@ code{background:#EEF0EC;padding:1px 5px;border-radius:5px;font-size:13px}
 .bonok{font-size:12px;color:#B9F0B0;margin-top:6px;display:flex;gap:4px;align-items:center}
 .bonok.none{color:#FFD9A8}
 .in.chq{margin-bottom:10px}
+.btn.stopc{background:#FBEBEB;color:var(--red);border:1px solid #F3C9C9}
+.hint2{font-size:12px;color:#B9CDBF;text-align:center;margin-top:8px}

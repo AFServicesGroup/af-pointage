@@ -308,7 +308,8 @@ function wToday(){
   ${isCh?`<label class="flbl">Bons de livraison / d'enlèvement du jour</label>
   ${bd.length?`<div class="bonsday">${bd.map(b=>`<div>${ic('receipt','sm')} ${bonLine(b)}</div>`).join('')}</div><div class="bonok">${ic('check','sm')} Déjà photographié pour ce chantier aujourd'hui</div>`:`<div class="bonok none">Personne n'a encore photographié de bon ici aujourd'hui.</div>`}
   <button class="btn sm ghostw mt8" data-a="bon" data-c="${op.chantier}">${ic('camera','sm')} Photographier un bon</button>`:''}
-  <button class="btn big stop mt12" data-a="stop" ${S.busy?'disabled':''}>${ic('stop')} Terminer le pointage</button></div>`;
+  <button class="btn big stop mt12" data-a="stop" ${S.busy?'disabled':''}>${ic('stop')} ${isCh?'Clôturer ce chantier':'Terminer le pointage'}</button>
+  ${isCh?`<div class="hint2">2e chantier aujourd'hui ? Clôture celui-ci, puis touche « Commencer » sur le suivant.</div>`:''}</div>`;
  } else top=`<div class="card idle"><div class="t">Tu n'es pas pointé</div><div class="s">Choisis un chantier ci-dessous pour commencer.</div></div>`;
 
  const sw=me&&me.multi?`<div class="socsw"><button data-a="soc" data-v="af" class="${soc==='af'?'on':''}">AF Services Group</button><button data-a="soc" data-v="fr" class="${soc==='fr'?'on':''}">Franelst</button></div>`:'';
@@ -317,7 +318,7 @@ function wToday(){
   const cur=op&&op.type==='chantier'&&op.chantier===c.id;
   const nb=bonsDay(c.id,TODAY).length, team=nb?`${ic('receipt','sm')} ${nb} bon(s) photographié(s) aujourd'hui`:'';
   return `<div class="card ch ${cur?'cur':''}" data-name="${esc((c.nom+' '+c.client+' '+c.ville).toLowerCase())}"><div class="top"><div style="flex:1"><div class="nm">${esc(c.nom)}</div><div class="ad">${ic('pin','sm')}${esc([c.adresse,c.ville].filter(Boolean).join(', ')||'Adresse non renseignée')}</div>${team?`<div class="team mt8">${team}</div>`:''}</div>${c.soc==='fr'?'<span class="pill p-fr">Franelst</span>':''}</div>
-  <div class="acts">${cur?`<button class="btn" disabled>${ic('check','sm')} En cours</button>`:`<button class="btn prim" data-a="start" data-t="chantier" data-c="${c.id}" ${dis}>${ic('play','sm')} Commencer</button>`}
+  <div class="acts">${cur?`<button class="btn stopc" data-a="stop" ${dis}>${ic('stop','sm')} Clôturer</button>`:`<button class="btn prim" data-a="start" data-t="chantier" data-c="${c.id}" ${dis}>${ic('play','sm')} Commencer</button>`}
   <button class="btn ghost" data-a="wopen" data-c="${c.id}">Fiche</button>
   <a class="btn ghost" style="flex:0 0 auto;text-decoration:none" target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}" title="Itinéraire">${ic('nav','sm')}</a></div></div>`;
  }).join(''):`<div class="card empty">${soc==='fr'?'Aucun chantier Franelst en cours. Crée-le avant de pointer.':"Aucun chantier en cours pour le moment."}</div>`;
@@ -370,6 +371,7 @@ function wChantier(){
   <a class="btn ghost mt12" style="width:100%;text-decoration:none" target="_blank" rel="noopener" href="${mapsUrl(c.adresse+', '+c.ville)}">${ic('nav','sm')} Itinéraire</a>
   ${c.consignes?`<div class="note-info"><b>Consignes :</b> ${esc(c.consignes)}</div>`:''}
  </div>
+ ${cur?`<button class="btn big stop mt12" data-a="stop" ${S.busy?'disabled':''}>${ic('stop')} Clôturer mon pointage sur ce chantier</button>`:''}
  ${c.statut!=='te'&&!cur&&!wAbsent()?`<button class="btn big prim mt12" data-a="start" data-t="chantier" data-c="${c.id}" ${S.busy?'disabled':''}>${ic('play')} Commencer sur ce chantier</button>`:''}
  <div class="grid3 mt12" style="grid-template-columns:1fr 1fr">
   <button class="tile" data-a="photo" data-c="${c.id}"><span class="ib">${ic('camera')}</span>Photo</button>
@@ -829,7 +831,7 @@ const A={
  bonnone:d=>{const op=D.pointages.find(x=>x.id===+d.id);if(op){try{localStorage.setItem(bonKey(op),'1')}catch(e){}}const nx=S.pending;S.pending=null;S.modal=null;if(nx)gate(nx);else render()},
  soc:d=>{S.soc=d.v;render()},
  stop:()=>gate('stop'),
- _stop:()=>run(async()=>{await flushAll();const op=openOf(S.user);if(!op)return;const pos=await getPos();const r=await API.stopPointage(op.id,op.note,pos);upsertById(D.pointages,{...op,...r,bons:op.bons});toast('« '+label(op)+' » terminé à '+r.fin)}),
+ _stop:()=>run(async()=>{await flushAll();const op=openOf(S.user);if(!op)return;const pos=await getPos();const r=await API.stopPointage(op.id,op.note,pos);upsertById(D.pointages,{...op,...r,bons:op.bons});S.wch=null;S.wv='today';toast('« '+label(op)+' » clôturé à '+r.fin+(op.type==='chantier'?' · tu peux commencer le chantier suivant':''))}),
  join:()=>{const o=S.user,mine=planOf(o,TODAY).map(c=>c.id);const L=D.chantiers.filter(c=>c.statut==='ec'&&c.soc!=='fr'&&!mine.includes(c.id));
   openModal('Rejoindre un chantier',`<p class="muted" style="margin-top:-4px">Chantier ajouté par le bureau, remplacement… Il s'ajoute à ta journée, puis tu peux commencer.</p>${L.map(c=>`<button class="chk" style="width:100%" data-a="joinok" data-c="${c.id}">${ic('pin','sm')}<span style="flex:1;text-align:left"><b>${esc(c.nom)}</b><br><span class="muted" style="font-size:13px">${esc([c.adresse,c.ville].filter(Boolean).join(', '))}</span></span>${ic('plus','sm')}</button>`).join('')||'<div class="empty">Aucun autre chantier en cours.</div>'}<p class="muted" style="font-size:12px">Seuls les chantiers créés par le bureau apparaissent ici.</p>`)},
  joinok:d=>run(async()=>{const a=await API.join(S.user,+d.c,TODAY);D.aff.push(a);S.modal=null;toast('« '+chan(+d.c).nom+' » ajouté à ta journée')}),
