@@ -1206,6 +1206,7 @@ function mountMap(){
 async function carteLoad(){
  if(S.floading)return;S.floading=true;
  try{S.fourn=await API.fournisseurs()}catch(e){S.fourn=[];toast('Fournisseurs : '+(e.message||e))}
+ MAPKEY='';_render0();mountMap();
  if(!S.gps){const p=await getPos();if(p)S.gps=p;else S.gpsErr=true}
  S.floading=false;MAPKEY='';render();
 }
