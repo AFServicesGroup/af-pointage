@@ -1143,7 +1143,7 @@ boot();
 
 function bcAutoClient(){const d=S.bcd;if(!d||d.client||!d.chantier)return;const c=chan(+d.chantier);if(!c||!c.client)return;const k=c.client.trim().toLowerCase();const m=D.clients.find(x=>x.nom.trim().toLowerCase()===k);if(m){d.client=String(m.id);if(d.err)d.err=d.err.filter(x=>x!=='client')}}
 /* ======== CARTE FOURNISSEURS (version de test) ======== */
-const FCAT={carriere:'Carrière',recyclage:'Recyclage / décharge',materiaux:'Matériaux',pepiniere:'Pépinière',bois:'Bois / copeaux',autre:'Autre'};
+const FCAT={carriere:'Carrière',recyclage:'Recyclage / décharge',materiaux:'Matériaux',pepiniere:'Pépinière',bois:'Bois / copeaux',location:'Location de matériel',garage:'Garage / pneus',autre:'Autre'};
 const FCOL={client:'#1F8A4C',non:'#E8833A',ref:'#2563EB',ch:'#7B857F'};
 let MAP=null,MAPEL=null,LAYER=null,MAPKEY='';
 const kmBetween=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dLa=r(b.lat-a.lat),dLo=r(b.lng-a.lng);const h=Math.sin(dLa/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))};
